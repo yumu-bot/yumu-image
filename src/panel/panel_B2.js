@@ -55,6 +55,8 @@ export async function panel_B2(data = {
     type: "",
     type_percent: 0.7,
 
+    version: "v6", // "v6" 使用 Skill6， "v7" 使用 SkillMania7
+
 }) {
     let svg = readTemplate('template/Panel_B.svg');
 
@@ -92,7 +94,15 @@ export async function panel_B2(data = {
     svg = setImage(svg, 0, 0, 1920, 320, banner, reg_banner, 0.7);
 
     // 面板文字
-    const panel_name = getPanelNameSVG('Map Minus v6.1 - Entering \'Firmament Castle \"Velier\"\' ~ 0.6x \"Perfect Snap\" (!ymmm)', 'MM');
+    // version 由 bot 侧传入：v7 使用 SkillMania7，v6 使用 Skill6（Legacy）
+    const is_v7 = data?.version === 'v7' || data?.version === 'v7.0' || data?.version === 7;
+    const map_minus_version = is_v7 ? 'v7.0' : 'v6.1';
+    const panel_name = getPanelNameSVG(
+        `Map Minus ${map_minus_version} - Entering 'Firmament Castle "Velier"' ~ 0.6x "Perfect Snap" (!ymmm)`,
+        'MM',
+        undefined,
+        is_v7 ? map_minus_version : undefined,
+    );
 
     // 计算数值
     const total = (m?.rating ?? m?.stars ?? 0)
