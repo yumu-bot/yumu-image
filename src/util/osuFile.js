@@ -25,8 +25,9 @@ export async function getBeatmapFilePath(beatmap_id) {
         return filePath
     }
 
+    // 官方源（备用）：https://osu.ppy.sh/osu/${beatmap_id}
     const req =
-        await downloadAxios.get(`https://osu.ppy.sh/osu/${beatmap_id}`);
+        await downloadAxios.get(`https://osu.direct/api/osu/${beatmap_id}`);
 
     const file = req.data;
 
