@@ -813,7 +813,7 @@ export function renderMarkdown(markdown, options = {}) {
     });
 }
 
-export function renderChart(data, { templateDir }) {
+export function renderChart(data, { templateDir, colors }) {
     return trackRender(async () => {
         const { pool, origin } = await ensureServer();
         const prefix = mountStatic(templateDir);
@@ -827,7 +827,7 @@ export function renderChart(data, { templateDir }) {
                 throw new Error('Chart template load timed out');
             }
 
-            await view.evaluate(`window.render(${JSON.stringify(data)})`);
+            await view.evaluate(`window.render(${JSON.stringify(data)}, ${JSON.stringify(colors)})`);
             if (!(await waitFor(view, `window.renderReady === true`, LOAD_TIMEOUT_MS))) {
                 throw new Error('Chart render timed out');
             }

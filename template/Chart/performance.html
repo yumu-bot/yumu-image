@@ -94,19 +94,28 @@
 
     function formatMetric(metric, value, short = false) {
         if (metric === 'DAY') return epochDate(value);
-        if (metric === 'PLAY_TIME') return duration(value);
+        if (metric === 'PLAY_TIME') {
+            if (!short) return duration(value);
+            const magnitude = Math.abs(value);
+            if (magnitude >= 86400) return `${number(value / 86400)}d`;
+            if (magnitude >= 3600) return `${number(value / 3600)}h`;
+            if (magnitude >= 60) return `${number(value / 60)}m`;
+            return `${number(value)}s`;
+        }
         if (metric === 'ACCURACY') return `${number(value)}%`;
         const text = short ? compact(value) : number(value);
         return short ? text : `${text} ${metrics[metric]?.unit ?? ''}`.trim();
     }
 
     function axis(metric, min, max) {
-        const padding = metric === 'DAY' ? 1 : Math.max(1, Math.abs(min) * .01);
+        const padding = max > min ? 0
+            : metric === 'DAY' ? 1 : Math.max(.01, Math.abs(min) * .01);
         return {
             type: 'value',
             name: axisName(metric),
-            min: min === max ? min - padding : min,
-            max: min === max ? max + padding : max,
+            min: min - padding,
+            max: max + padding,
+            scale: true,
             minInterval: metric === 'DAY' ? 1 : 0,
             nameTextStyle: {color: '#8992a6', fontSize: 12},
             axisLabel: {color: '#8992a6', fontSize: 12, formatter: n => formatMetric(metric, n, true), hideOverlap: true},
@@ -117,14 +126,13 @@
         };
     }
 
-    function render(groups) {
+    function render(groups, palette) {
         window.renderReady = false;
         const app = document.getElementById('app');
         app.querySelectorAll('.chart').forEach(el => echarts.getInstanceByDom(el)?.dispose());
         app.replaceChildren();
-        const identities = [...new Set(groups.flat().map(identity))];
-        const colors = new Map(identities.map((id, i) => [id, `hsl(${(250 + i * 137.508) % 360}, 60%, 58%)`]));
         for (const users of groups) {
+            const colors = new Map(users.map((item, i) => [identity(item), palette[i % palette.length]]));
             const active = users.filter(item => item.points.length);
             const reference = active[0];
             const card = document.createElement('section');
@@ -154,7 +162,8 @@
                 const delta = last.y - first.y;
                 const values = [
                     [`Current ${metricName(item.yAxis.metric)}`, formatMetric(item.yAxis.metric, last.y)],
-                    [`${metricName(item.yAxis.metric)} Change`, (delta >= 0 ? '+' : '') + formatMetric(item.yAxis.metric, delta)],
+                    [`${metricName(item.yAxis.metric)} Change`, (delta >= 0 ? '+' : '') +
+                        (item.yAxis.metric === 'DAY' ? `${number(delta)} days` : formatMetric(item.yAxis.metric, delta))],
                     [metricName(item.xAxis.metric), formatMetric(item.xAxis.metric, last.x)]
                 ];
                 for (const [index, [name, value]] of values.entries()) {
@@ -179,17 +188,20 @@
             element.className = 'chart';
             card.append(element);
             const labels = new Map(active.map(item => [identity(item), `${item.user.username} #${item.user.id} / ${modes[item.mode]}`]));
-            const sharedAxis = key => axis(reference[key].metric,
-                Math.min(...active.map(item => item[key].min)),
-                Math.max(...active.map(item => item[key].max)));
+            const sharedAxis = key => {
+                const axes = users.map(item => item[key]).filter(Boolean);
+                return axis(reference[key].metric,
+                    Math.min(...axes.map(value => value.min)),
+                    Math.max(...axes.map(value => value.max)));
+            };
             const chart = echarts.init(element, null, {renderer: 'svg'});
             chart.setOption({
                 animation: false,
                 tooltip: {show: false},
                 legend: {type: 'scroll', top: 0, selectedMode: false, formatter: name => labels.get(name) ?? name},
-                grid: {left: 100, right: 45, top: 65, bottom: 65},
+                grid: {left: 30, right: 35, top: 75, bottom: 60, containLabel: true},
                 xAxis: {...sharedAxis('xAxis'), nameLocation: 'middle', nameGap: 40, splitLine: {show: false}},
-                yAxis: {...sharedAxis('yAxis'), nameLocation: 'end'},
+                yAxis: {...sharedAxis('yAxis'), nameLocation: 'end', nameTextStyle: {color: '#8992a6', fontSize: 12, align: 'left'}},
                 series: active.map(item => ({
                     id: identity(item),
                     name: identity(item),
