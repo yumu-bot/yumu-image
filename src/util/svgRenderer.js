@@ -813,6 +813,38 @@ export function renderMarkdown(markdown, options = {}) {
     });
 }
 
+export function renderChart(data, { templateDir }) {
+    return trackRender(async () => {
+        const { pool, origin } = await ensureServer();
+        const prefix = mountStatic(templateDir);
+
+        return await withPooledView(pool, async (view) => {
+            await view.navigate("about:blank");
+            await view.resize(956, 720);
+            await view.navigate(`${origin}${prefix}performance.html`);
+
+            if (!(await waitFor(view, `typeof window.render === 'function' && typeof echarts !== 'undefined'`, LOAD_TIMEOUT_MS))) {
+                throw new Error('Chart template load timed out');
+            }
+
+            await view.evaluate(`window.render(${JSON.stringify(data)})`);
+            if (!(await waitFor(view, `window.renderReady === true`, LOAD_TIMEOUT_MS))) {
+                throw new Error('Chart render timed out');
+            }
+
+            await view.evaluate(`document.fonts.ready.then(() => true)`);
+            const height = await view.evaluate(`Math.ceil(document.body.getBoundingClientRect().height)`);
+            if (!Number.isFinite(height) || height < 1 || height > 16384) {
+                throw new Error('Chart image height exceeds renderer limits');
+            }
+            await view.resize(956, height);
+            await view.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+
+            return await view.screenshot({ encoding: "buffer", format: "png" });
+        });
+    });
+}
+
 export function closeRenderer() {
     if (closePromise) return closePromise;
 

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Performance Growth</title>
+    <script src="lib.js"></script>
+    <style>
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            padding: 28px;
+            background: #eef1f8;
+            color: #20263b;
+            font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif
+        }
+
+        .card {
+            width: 900px;
+            padding: 30px 34px;
+            background: #fff;
+            border: 1px solid #e5e9f2;
+            border-radius: 24px;
+            box-shadow: 0 12px 40px #26365b0c;
+            margin: 0 auto 24px
+        }
+
+        .card:last-child {
+            margin-bottom: 0
+        }
+
+        .header, .footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center
+        }
+
+        .header h1 {
+            font-size: 25px;
+            letter-spacing: -.7px;
+            margin: 0 0 7px
+        }
+
+        .muted, .footer {
+            color: #8992a6;
+            font-size: 13px
+        }
+
+        .tag {
+            font-size: 11px;
+            letter-spacing: 1.3px;
+            color: #737d94
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns:repeat(3, 1fr);
+            gap: 16px;
+            margin: 26px 0 12px
+        }
+
+        .stat {
+            background: #f6f7fb;
+            border-radius: 14px;
+            padding: 17px 20px
+        }
+
+        .stat strong {
+            display: block;
+            font-size: 30px;
+            letter-spacing: -1px;
+            margin-top: 6px;
+            font-variant-numeric: tabular-nums
+        }
+
+        .positive {
+            color: #15966a
+        }
+
+        .chart {
+            height: 340px;
+            width: 100%
+        }
+
+        .footer {
+            border-top: 1px solid #edf0f5;
+            padding-top: 18px;
+            margin-top: 8px
+        }
+    </style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+    // Generate reproducible random, strictly increasing sample data.
+    function generateDemoData(count = 45) {
+        let seed = 20261211;
+        const random = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+        let x = 10000000, y = 6850;
+        const points = Array.from({length: count}, (_, i) => {
+            if (i) {
+                x += Math.round(20000 + random() * 85000);
+                y += Math.round(2 + random() * 30);
+            }
+            return {x, y, date: new Date(Date.UTC(2026, 11, 11 - count + 1 + i)).toISOString().slice(0, 10)};
+        });
+        return [{
+            xAxis: {metric: 'TOTAL_HITS', min: points[0].x, max: points.at(-1).x},
+            yAxis: {metric: 'PP', min: points[0].y, max: points.at(-1).y},
+            points,
+            originalPointCount: count
+        }];
+    }
+
+    const metricNames = {TOTAL_HITS: 'Total Hits', PP: 'PP', PLAY_COUNT: 'Play Count', DAY: 'Date'};
+    const epochDate = n => new Date(Math.round(n) * 86400000).toISOString().slice(0, 10);
+    const formatMetric = (metric, n) => metric === 'DAY' ? epochDate(n) : compact(n);
+    const number = n => new Intl.NumberFormat('en-US', {maximumFractionDigits: 2}).format(n);
+    const compact = n => new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 2}).format(n);
+    const signed = n => (n >= 0 ? '+' : '') + number(n);
+
+    function render(data) {
+        window.renderReady = false;
+        const app = document.getElementById('app');
+        app.querySelectorAll('.chart').forEach(el => echarts.getInstanceByDom(el)?.dispose());
+        app.replaceChildren();
+        for (const item of data) {
+            const points = [...item.points].sort((a, b) => a.x - b.x);
+            if (!points.length) continue;
+            const first = points[0], last = points.at(-1), delta = last.y - first.y;
+            const xName = metricNames[item.xAxis.metric] ?? item.xAxis.metric;
+            const yName = metricNames[item.yAxis.metric] ?? item.yAxis.metric;
+            const card = document.createElement('section');
+            card.className = 'card';
+            card.innerHTML = `<div class="header"><div><h1></h1><div class="muted dates"></div></div><div class="tag"></div></div><div class="stats"><div class="stat"><span class="muted current-label"></span><strong class="current"></strong></div><div class="stat"><span class="muted growth-label"></span><strong class="growth"></strong></div><div class="stat"><span class="muted x-label"></span><strong class="x-value"></strong></div></div><div class="chart"></div><div class="footer"><span>Performance history</span><span class="percent"></span></div>`;
+            const put = (s, t) => card.querySelector(s).textContent = t;
+            put('h1', `${yName} Growth`);
+            put('.dates', `${first.date} — ${last.date}`);
+            put('.tag', `${number(item.originalPointCount ?? points.length)} DATA POINTS`);
+            put('.current-label', `当前 ${yName}`);
+            put('.current', number(last.y));
+            put('.growth-label', `${yName} 变化`);
+            put('.growth', signed(delta));
+            if (delta >= 0) card.querySelector('.growth').classList.add('positive');
+            put('.x-label', xName);
+            put('.x-value', formatMetric(item.xAxis.metric, last.x));
+            put('.percent', first.y ? `${signed(delta / first.y * 100)}% during this period` : '');
+            app.append(card);
+            const chart = echarts.init(card.querySelector('.chart'), null, {renderer: 'svg'});
+            const axis = (name, min, max, formatter) => ({
+                type: 'value',
+                name,
+                min: min === max ? min - Math.max(1, Math.abs(min) * .01) : min,
+                max: min === max ? max + Math.max(1, Math.abs(max) * .01) : max,
+                nameTextStyle: {color: '#8992a6', fontSize: 12},
+                axisLabel: {color: '#8992a6', fontSize: 12, formatter, hideOverlap: true},
+                axisLine: {show: false},
+                axisTick: {show: false},
+                splitNumber: 5,
+                splitLine: {show: true, lineStyle: {color: '#e8ebf3', type: 'dashed'}}
+            });
+            chart.setOption({
+                animation: false,
+                tooltip: {show: false},
+                grid: {left: 65, right: 30, top: 30, bottom: 58},
+                xAxis: {
+                    ...axis(xName, item.xAxis.min, item.xAxis.max, n => formatMetric(item.xAxis.metric, n)),
+                    minInterval: item.xAxis.metric === 'DAY' ? 1 : 0,
+                    nameLocation: 'middle',
+                    nameGap: 35,
+                    splitLine: {show: false}
+                },
+                yAxis: {...axis(yName, item.yAxis.min, item.yAxis.max, number), nameLocation: 'end'},
+                series: [{
+                    type: 'line',
+                    data: points.map(p => [p.x, p.y]),
+                    smooth: .3,
+                    smoothMonotone: 'x',
+                    symbol: 'none',
+                    silent: true,
+                    lineStyle: {width: 3, color: '#7775e7', cap: 'round'},
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{
+                            offset: 0,
+                            color: 'rgba(119,117,231,.28)'
+                        }, {offset: 1, color: 'rgba(119,117,231,.015)'}])
+                    },
+                    markPoint: {
+                        silent: true,
+                        symbol: 'circle',
+                        symbolSize: 9,
+                        label: {show: false},
+                        itemStyle: {color: '#7775e7', borderColor: '#fff', borderWidth: 2},
+                        data: [{coord: [last.x, last.y]}]
+                    }
+                }]
+            });
+        }
+        window.renderReady = true;
+    }
+
+    if (location.protocol === 'file:') render(generateDemoData());
+</script>
+</body>
+</html>
