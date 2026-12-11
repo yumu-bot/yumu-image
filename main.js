@@ -33,7 +33,7 @@ const panelSuffixes = [
     'K', 'M', 'M2', 'N',
     'R', 'S', 'T', 'U',
     'V', 'V2',
-    'Alpha', 'Beta', 'Chart', 'Gamma', 'Delta',
+    'Alpha', 'Beta', 'Chart', 'Year', 'Gamma', 'Delta',
     'Epsilon', 'Epsilon2', 'Zeta',
     'Eta1', 'Eta2', 'Eta3', 'Eta4', 'Theta',
     'MA', 'MA2', 'MD', 'MF', 'ME', 'MI', 'MS', 'MV'
