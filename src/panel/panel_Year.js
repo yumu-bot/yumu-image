@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import {PuHuiTi} from "../util/font.js";
+import {readNetImage, resolveHttpPath} from "../util/util.js";
 
 const modeNames = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 const colors = {PERSISTENCE: '#f4a9c5', BREAKTHROUGH: '#96d9c4', REGRET: '#e9bd81', TIME: '#b3b1ed', RECORD: '#92c9ea'};
@@ -70,12 +71,18 @@ function date(value) {
     }).format(instant);
 }
 
-async function loadImage(url, width, height) {
+async function loadImage(url, width, height, useCache = false) {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
     try {
-        const response = await fetch(url, {signal: AbortSignal.timeout(4000)});
-        if (!response.ok) return '';
-        const image = await sharp(Buffer.from(await response.arrayBuffer()))
+        let source;
+        if (useCache) {
+            source = resolveHttpPath(await readNetImage(url, true));
+        } else {
+            const response = await fetch(url, {signal: AbortSignal.timeout(4000)});
+            if (!response.ok) return '';
+            source = Buffer.from(await response.arrayBuffer());
+        }
+        const image = await sharp(source)
             .resize(width, height, {fit: 'cover'}).png().toBuffer();
         return `data:image/png;base64,${image.toString('base64')}`;
     } catch {
@@ -229,7 +236,7 @@ export async function panel_Year(data = {}) {
     const urls = [...covers.keys()];
     for (let offset = 0; offset < urls.length; offset += 4) {
         await Promise.all(urls.slice(offset, offset + 4).map(async url => {
-            covers.set(url, await loadImage(url, 132, 96));
+            covers.set(url, await loadImage(url, 132, 96, true));
         }));
     }
     return data.modes.map(mode => ({mode: mode.mode, svg: renderMode(data, mode, avatarImage, scores, covers)}));
