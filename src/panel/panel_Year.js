@@ -32,6 +32,7 @@ function text(value) {
 
 function wrap(value, size, width) {
     const lines = [];
+    if (text(value).length > 4096) throw new Error('Year text exceeds 4096 characters');
     for (const paragraph of text(value).replace(/\r\n?/g, '\n').split('\n')) {
         let line = '';
         let used = 0;
@@ -71,6 +72,21 @@ function date(value) {
     }).format(instant);
 }
 
+function coverUrl(score) {
+    const beatmap = score?.beatmap ?? {};
+    const setId = beatmap.beatmapset_id ?? beatmap.beatmapset?.id ?? score?.beatmapset_id ?? score?.beatmapset?.id;
+    if (/^[1-9]\d*$/.test(String(setId))) {
+        return `https://assets.ppy.sh/beatmaps/${setId}/covers/cover.jpg`;
+    }
+    try {
+        const url = new URL(beatmap.cover_url);
+        if (url.origin === 'https://assets.ppy.sh' && /^\/beatmaps\/[1-9]\d*\/covers\/[\w@.-]+$/.test(url.pathname)) {
+            return url.href;
+        }
+    } catch {}
+    return '';
+}
+
 async function loadImage(url, width, height, useCache = false) {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
     try {
@@ -79,10 +95,20 @@ async function loadImage(url, width, height, useCache = false) {
             source = resolveHttpPath(await readNetImage(url, true));
         } else {
             const response = await fetch(url, {signal: AbortSignal.timeout(4000)});
-            if (!response.ok) return '';
-            source = Buffer.from(await response.arrayBuffer());
+            if (!response.ok) {
+                await response.body?.cancel();
+                return '';
+            }
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response.body) {
+                size += chunk.length;
+                if (size > 4 * 1024 * 1024) throw new Error('Year avatar exceeds 4 MB');
+                chunks.push(Buffer.from(chunk));
+            }
+            source = Buffer.concat(chunks);
         }
-        const image = await sharp(source)
+        const image = await sharp(source, {limitInputPixels: 16777216})
             .resize(width, height, {fit: 'cover'}).png().toBuffer();
         return `data:image/png;base64,${image.toString('base64')}`;
     } catch {
@@ -105,12 +131,16 @@ function renderMode(data, mode, avatarImage, scores, covers) {
     let y = 48;
     const parts = [];
     const facts = [];
+    let textLength = 0;
     const rect = (x, top, width, height, fill, radius = 20) => `<rect x="${x}" y="${top}" width="${width}" height="${height}" rx="${radius}" fill="${fill}"/>`;
     function paragraph(value, size = 24, color = '#eee7eb', x = 76, width = 808) {
         if (!text(value)) return;
+        textLength += text(value).length;
+        if (textLength > 24000) throw new Error('Year mode text exceeds 24000 characters');
         facts.push(text(value));
         for (const line of wrap(value, size, width)) {
             y += size * 1.45;
+            if (y > 15900) throw new Error('Year image exceeds maximum height');
             parts.push(PuHuiTi.getTextPath(line, x, y, size, 'left baseline', color));
         }
     }
@@ -161,7 +191,7 @@ function renderMode(data, mode, avatarImage, scores, covers) {
             const rowStart = parts.length;
             y = rowTop + 12;
             const bid = beatmap.beatmap_id ?? score.beatmap_id ?? story.beatmap_id;
-            const cover = covers.get(beatmap.cover_url);
+            const cover = covers.get(coverUrl(score));
             const x = cover ? 244 : 92;
             const width = cover ? 624 : 776;
             if (cover) parts.push(`<image x="92" y="${rowTop + 18}" width="132" height="96" href="${cover}"/>`);
@@ -214,11 +244,24 @@ function renderMode(data, mode, avatarImage, scores, covers) {
         y += 8;
     }
     const height = Math.ceil(y + 40);
+    if (height > 16000) throw new Error('Year image exceeds maximum height');
     return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${height}" viewBox="0 0 960 ${height}"><defs><clipPath id="avatar"><rect x="48" y="132" width="112" height="112" rx="24"/></clipPath></defs>${rect(0, 0, 960, height, '#241e24', 0)}${parts.join('')}</svg>`;
 }
 
 export async function panel_Year(data = {}) {
     if (!Array.isArray(data.modes) || data.modes.length === 0) return [];
+    if (data.modes.length > 4) throw new Error('Year supports at most 4 modes');
+    if (Array.isArray(data.scores) && data.scores.length > 10000) throw new Error('Too many Year scores');
+    for (const mode of data.modes) {
+        if (!mode || typeof mode !== 'object') throw new Error('Invalid Year mode');
+        if (Array.isArray(mode.selected_stories) && mode.selected_stories.length > 32) throw new Error('Too many Year stories');
+        if (Array.isArray(mode.notes) && mode.notes.length > 64) throw new Error('Too many Year notes');
+        for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
+            if (!story || typeof story !== 'object') throw new Error('Invalid Year story');
+            if (Array.isArray(story.evidence_score_ids) && story.evidence_score_ids.length > 16) throw new Error('Too many Year evidence scores');
+            if (Array.isArray(story.notes) && story.notes.length > 32) throw new Error('Too many Year story notes');
+        }
+    }
     const scores = new Map();
     for (const score of Array.isArray(data.scores) ? data.scores : []) {
         if (score?.score_id != null) scores.set(String(score.score_id), score);
@@ -227,7 +270,7 @@ export async function panel_Year(data = {}) {
     for (const mode of data.modes) {
         for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
             for (const id of Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : []) {
-                const url = scores.get(String(id))?.beatmap?.cover_url;
+                const url = coverUrl(scores.get(String(id)));
                 if (url && !covers.has(url)) covers.set(url, null);
             }
         }
@@ -239,15 +282,24 @@ export async function panel_Year(data = {}) {
             covers.set(url, await loadImage(url, 132, 96, true));
         }));
     }
-    return data.modes.map(mode => ({mode: mode.mode, svg: renderMode(data, mode, avatarImage, scores, covers)}));
+    let svgBytes = 0;
+    return data.modes.map(mode => {
+        const svg = renderMode(data, mode, avatarImage, scores, covers);
+        svgBytes += Buffer.byteLength(svg);
+        if (svgBytes > 8 * 1024 * 1024) throw new Error('Year SVG exceeds 8 MB');
+        return {mode: mode.mode, svg};
+    });
 }
 
 async function respond(req, res, svgOnly) {
     try {
         const panels = await panel_Year(req.fields ?? req.body ?? {});
         const images = [];
+        let imageBytes = 0;
         for (const panel of panels) {
-            const buffer = svgOnly ? Buffer.from(panel.svg) : await sharp(Buffer.from(panel.svg)).png().toBuffer();
+            const buffer = svgOnly ? Buffer.from(panel.svg) : await sharp(Buffer.from(panel.svg), {limitInputPixels: 15360000}).png().toBuffer();
+            imageBytes += Math.ceil(buffer.length / 3) * 4;
+            if (imageBytes > 15 * 1024 * 1024) throw new Error('Year images exceed 15 MB');
             images.push({mode: panel.mode, mime: svgOnly ? 'image/svg+xml' : 'image/png', base64: buffer.toString('base64')});
         }
         res.json({status: 'ok', images});

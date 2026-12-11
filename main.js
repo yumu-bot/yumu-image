@@ -9,6 +9,7 @@ import {WsClient} from "./src/util/websocket.js";
 import {closeRenderer} from "./src/util/svgRenderer.js";
 import {getChromeProfileRoot, cleanupStaleChromeProfiles} from "./src/util/chromeProfile.js";
 import moment from "moment";
+import {runYearProcess, cleanupYearProcess} from "./src/util/yearProcess.js";
 
 initPath();
 
@@ -43,6 +44,11 @@ const panelHandlers = new Map();
 
 async function initPanels() {
     const loadPromises = panelSuffixes.map(async (suffix) => {
+        if (suffix === 'Year') {
+            panelHandlers.set('panel_Year', payload => runYearProcess(payload, false));
+            panelHandlers.set('panel_Year/svg', payload => runYearProcess(payload, true));
+            return;
+        }
         try {
             const module = await import(`./src/panel/panel_${suffix}.js`);
 
@@ -146,6 +152,7 @@ async function gracefulShutdown(code = 0, reason = "unknown") {
         let exitCode = code;
 
         try {
+            await cleanupYearProcess();
             while (taskQueue.length > 0) {
                 const {msg} = taskQueue.shift();
                 try {
@@ -250,12 +257,18 @@ async function start() {
         }, 25000);
     });
 
-    async function processQueue() {
-        if (shuttingDown || currentTasks >= MAX_CONCURRENT || taskQueue.length === 0) return;
+    function sendTaskError(msg, error, socket = client.ws) {
+        try {
+            if (!socket || socket !== client.ws || socket.readyState !== WebSocket.OPEN) return;
+            const response = JSON.stringify({messageId: msg.messageId, status: 'error', error: String(error?.message || error)});
+            if (socket.bufferedAmount + Buffer.byteLength(response) <= 20 * 1024 * 1024) socket.send(response);
+        } catch (err) {
+            console.error(loggerTime(`[WS] Failed to send task error: ${err?.message || err}`));
+        }
+    }
 
-        currentTasks++;
-        const {msg} = taskQueue.shift();
-
+    async function processTask(msg) {
+        const socket = client.ws;
         try {
             const handler = panelHandlers.get(msg.path);
             if (!handler) throw new Error(`找不到对应的面板路由: ${msg.path}`);
@@ -273,21 +286,31 @@ async function start() {
             const finalBuffer = Buffer.concat([idBuffer, result]);
 
             const ws = client.ws;
-            if (!ws || ws.readyState !== WebSocket.OPEN) {
+            if (!ws || ws !== socket || ws.readyState !== WebSocket.OPEN) {
                 console.error(loggerTime("[WS] 连接已断开，丢弃该任务结果"));
-            } else if (ws.bufferedAmount > 30 * 1024 * 1024) {
-                console.error(loggerTime("[WS] 缓冲区过载，丢弃该任务防止崩溃"));
+            } else if (ws.bufferedAmount + finalBuffer.length > 20 * 1024 * 1024) {
+                throw new Error('WS result exceeds available send buffer');
             } else {
                 ws.send(finalBuffer);
             }
         } catch (err) {
-            client.send({messageId: msg.messageId, status: 'error', error: err.message});
+            sendTaskError(msg, err, socket);
+        } finally {
+            msg.payload = null;
+        }
+    }
+
+    async function processQueue() {
+        if (shuttingDown || currentTasks >= MAX_CONCURRENT || taskQueue.length === 0) return;
+        currentTasks++;
+        const {msg} = taskQueue.shift();
+        try {
+            await processTask(msg);
         } finally {
             currentTasks--;
-            msg.payload = null;
-            if (!shuttingDown) {
-                setTimeout(processQueue, 50);
-            }
+            if (!shuttingDown) setTimeout(() => {
+                void processQueue().catch(err => console.error('[WS] Task queue failed:', err));
+            }, 50);
         }
     }
 
@@ -304,14 +327,19 @@ async function start() {
 
         if (!msg?.messageId) return;
 
+        if (msg.path === 'panel_Year' || msg.path === 'panel_Year/svg') {
+            void processTask(msg).catch(err => sendTaskError(msg, err));
+            return;
+        }
+
         if (taskQueue.length >= MAX_QUEUE_SIZE) {
             console.warn(loggerTime("[WS] 任务队列已满，拒绝接收新任务"));
-            client.send({messageId: msg.messageId, status: 'error', error: '任务队列已满，请稍后重试'});
+            sendTaskError(msg, '任务队列已满, 请稍后重试');
             return;
         }
 
         taskQueue.push({msg});
-        processQueue();
+        void processQueue().catch(err => console.error('[WS] Task queue failed:', err));
     });
 }
 
