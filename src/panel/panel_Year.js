@@ -1,6 +1,5 @@
 import sharp from "sharp";
 import {PuHuiTi} from "../util/font.js";
-import {exportPNG} from "../util/image.js";
 
 const modeNames = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 const colors = {PERSISTENCE: '#f4a9c5', BREAKTHROUGH: '#96d9c4', REGRET: '#e9bd81', TIME: '#b3b1ed', RECORD: '#92c9ea'};
@@ -71,25 +70,38 @@ function date(value) {
     }).format(instant);
 }
 
-async function avatar(url) {
+async function loadImage(url, width, height) {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
     try {
         const response = await fetch(url, {signal: AbortSignal.timeout(4000)});
         if (!response.ok) return '';
         const image = await sharp(Buffer.from(await response.arrayBuffer()))
-            .resize(112, 112, {fit: 'cover'}).png().toBuffer();
-        return `<image x="48" y="132" width="112" height="112" clip-path="url(#avatar)" href="data:image/png;base64,${image.toString('base64')}"/>`;
+            .resize(width, height, {fit: 'cover'}).png().toBuffer();
+        return `data:image/png;base64,${image.toString('base64')}`;
     } catch {
         return '';
     }
 }
 
-function renderMode(data, mode, avatarImage) {
+function repeatsFacts(comment, facts) {
+    const numbers = value => (value.replace(/,/g, '').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const existing = new Set(numbers(facts));
+    return numbers(comment).some(value => existing.has(value)) || facts.includes(comment.trim());
+}
+
+async function avatar(url) {
+    const image = await loadImage(url, 112, 112);
+    return image ? `<image x="48" y="132" width="112" height="112" clip-path="url(#avatar)" href="${image}"/>` : '';
+}
+
+function renderMode(data, mode, avatarImage, scores, covers) {
     let y = 48;
     const parts = [];
+    const facts = [];
     const rect = (x, top, width, height, fill, radius = 20) => `<rect x="${x}" y="${top}" width="${width}" height="${height}" rx="${radius}" fill="${fill}"/>`;
     function paragraph(value, size = 24, color = '#eee7eb', x = 76, width = 808) {
         if (!text(value)) return;
+        facts.push(text(value));
         for (const line of wrap(value, size, width)) {
             y += size * 1.45;
             parts.push(PuHuiTi.getTextPath(line, x, y, size, 'left baseline', color));
@@ -134,19 +146,50 @@ function renderMode(data, mode, avatarImage) {
         }
         if (prominent.length) paragraph(prominent.join(' / '), 32, '#fff');
         paragraph(description, 25);
-        const ended = date(story.last_score_ended_at);
-        if (ended && story.type !== 'LATEST_PLAY') paragraph(`成绩结束: ${ended}`, 19, '#b7a8b4');
-        if (story.type === 'BEST_PP_DAY') paragraph('未加权谱面纪录 pp 提升, 不是账户 pp 净增', 20, color);
+        for (const id of Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : []) {
+            const score = scores.get(String(id));
+            if (!score) continue;
+            const beatmap = score.beatmap ?? {};
+            const rowTop = y + 20;
+            const rowStart = parts.length;
+            y = rowTop + 12;
+            const bid = beatmap.beatmap_id ?? score.beatmap_id ?? story.beatmap_id;
+            const cover = covers.get(beatmap.cover_url);
+            const x = cover ? 244 : 92;
+            const width = cover ? 624 : 776;
+            if (cover) parts.push(`<image x="92" y="${rowTop + 18}" width="132" height="96" href="${cover}"/>`);
+            if (bid != null) paragraph(`BID ${text(bid)}`, 20, '#c4b6c1', x, width);
+            const name = [beatmap.artist, beatmap.title].filter(value => text(value)).join(' - ');
+            const heading = [name, beatmap.version ? `[${text(beatmap.version)}]` : ''].filter(Boolean).join(' ');
+            paragraph(heading, 23, '#fff', x, width);
+            const metadata = [
+                beatmap.creator ? `谱师 ${text(beatmap.creator)}` : '',
+                Number.isFinite(beatmap.star_rating) ? `${beatmap.star_rating.toFixed(2)} 星` : '',
+            ].filter(Boolean);
+            paragraph(metadata.join(' / '), 18, '#b7a8b4', x, width);
+            const values = [];
+            if (Array.isArray(score.mods)) values.push(`Mods ${score.mods.length ? score.mods.map(text).join(' ') : 'NM'}`);
+            if (Number.isFinite(score.pp)) values.push(`${score.pp.toFixed(2)} PP`);
+            if (Number.isFinite(score.accuracy)) values.push(`${(score.accuracy * 100).toFixed(2)}% 准确率`);
+            if (Number.isFinite(score.combo)) values.push(`${Math.round(score.combo)}x Combo`);
+            if (Number.isFinite(score.misses)) values.push(`${Math.round(score.misses)} Miss`);
+            paragraph(values.join(' / '), 21, '#eee7eb', x, width);
+            const ended = date(score.ended_at);
+            if (ended) paragraph(`成绩结束: ${ended}`, 18, '#b7a8b4', x, width);
+            y = Math.max(y + 20, rowTop + (cover ? 132 : 40));
+            parts.splice(rowStart, 0, rect(76, rowTop, 808, y - rowTop, '#2c252e', 12));
+        }
+        if (story.type === 'BEST_PP_DAY') notes.push('单日谱面纪录 pp 提升为未加权值, 不是账户 pp 净增.');
         y += 28;
         parts.splice(start, 0, rect(48, top, 864, y - top, '#382e38'), rect(48, top + 24, 5, 42, color, 2));
         if (Array.isArray(story.notes)) notes.push(...story.notes);
         y += 20;
     }
-    if (text(mode.comment)) {
+    if (text(mode.comment).trim() && !repeatsFacts(text(mode.comment), facts.join('\n'))) {
         const top = y;
         const start = parts.length;
         y += 18;
-        paragraph('年度评语', 28, '#f4a9c5');
+        paragraph('统计概况', 28, '#f4a9c5');
         paragraph(mode.comment, 25);
         y += 30;
         parts.splice(start, 0, rect(48, top, 864, y - top, '#433341'));
@@ -169,8 +212,27 @@ function renderMode(data, mode, avatarImage) {
 
 export async function panel_Year(data = {}) {
     if (!Array.isArray(data.modes) || data.modes.length === 0) return [];
+    const scores = new Map();
+    for (const score of Array.isArray(data.scores) ? data.scores : []) {
+        if (score?.score_id != null) scores.set(String(score.score_id), score);
+    }
+    const covers = new Map();
+    for (const mode of data.modes) {
+        for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
+            for (const id of Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : []) {
+                const url = scores.get(String(id))?.beatmap?.cover_url;
+                if (url && !covers.has(url)) covers.set(url, null);
+            }
+        }
+    }
     const avatarImage = await avatar(data.avatar_url);
-    return data.modes.map(mode => ({mode: mode.mode, svg: renderMode(data, mode, avatarImage)}));
+    const urls = [...covers.keys()];
+    for (let offset = 0; offset < urls.length; offset += 4) {
+        await Promise.all(urls.slice(offset, offset + 4).map(async url => {
+            covers.set(url, await loadImage(url, 132, 96));
+        }));
+    }
+    return data.modes.map(mode => ({mode: mode.mode, svg: renderMode(data, mode, avatarImage, scores, covers)}));
 }
 
 async function respond(req, res, svgOnly) {
@@ -178,7 +240,7 @@ async function respond(req, res, svgOnly) {
         const panels = await panel_Year(req.fields ?? req.body ?? {});
         const images = [];
         for (const panel of panels) {
-            const buffer = svgOnly ? Buffer.from(panel.svg) : await exportPNG(panel.svg);
+            const buffer = svgOnly ? Buffer.from(panel.svg) : await sharp(Buffer.from(panel.svg)).png().toBuffer();
             images.push({mode: panel.mode, mime: svgOnly ? 'image/svg+xml' : 'image/png', base64: buffer.toString('base64')});
         }
         res.json({status: 'ok', images});
