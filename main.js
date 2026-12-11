@@ -9,7 +9,6 @@ import {WsClient} from "./src/util/websocket.js";
 import {closeRenderer} from "./src/util/svgRenderer.js";
 import {getChromeProfileRoot, cleanupStaleChromeProfiles} from "./src/util/chromeProfile.js";
 import moment from "moment";
-import {runYearProcess, cleanupYearProcess} from "./src/util/yearProcess.js";
 
 initPath();
 
@@ -44,11 +43,6 @@ const panelHandlers = new Map();
 
 async function initPanels() {
     const loadPromises = panelSuffixes.map(async (suffix) => {
-        if (suffix === 'Year') {
-            panelHandlers.set('panel_Year', payload => runYearProcess(payload, false));
-            panelHandlers.set('panel_Year/svg', payload => runYearProcess(payload, true));
-            return;
-        }
         try {
             const module = await import(`./src/panel/panel_${suffix}.js`);
 
@@ -152,7 +146,6 @@ async function gracefulShutdown(code = 0, reason = "unknown") {
         let exitCode = code;
 
         try {
-            await cleanupYearProcess();
             while (taskQueue.length > 0) {
                 const {msg} = taskQueue.shift();
                 try {
@@ -326,11 +319,6 @@ async function start() {
         }
 
         if (!msg?.messageId) return;
-
-        if (msg.path === 'panel_Year' || msg.path === 'panel_Year/svg') {
-            void processTask(msg).catch(err => sendTaskError(msg, err));
-            return;
-        }
 
         if (taskQueue.length >= MAX_QUEUE_SIZE) {
             console.warn(loggerTime("[WS] 任务队列已满，拒绝接收新任务"));
