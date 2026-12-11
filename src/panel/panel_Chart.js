@@ -11,7 +11,14 @@ export async function panel_Chart(data = []) {
         throw new Error('Chart data must be an array');
     }
 
-    const charts = data.filter(item => Array.isArray(item?.points) && item.points.length > 0);
+    const charts = data
+        .filter(item => Array.isArray(item?.points) && item.points.length > 0)
+        .map(item => ({
+            ...item,
+            xAxis: item.xAxis ?? item.x_axis,
+            yAxis: item.yAxis ?? item.y_axis,
+            originalPointCount: item.originalPointCount ?? item.original_point_count,
+        }));
     if (!charts.length) {
         throw new Error('No chart points available');
     }
