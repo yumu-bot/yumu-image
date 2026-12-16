@@ -26,7 +26,6 @@
 | :-: | :-: | :-: |
 | EXPORT_FILE | /home/spring/work/img/ExportFileV3 | 资源文件的本地路径。**必需** |
 | PORT | 8388 | 与主程序通信的端口。**一般不用改** |
-| SUPER_KEY | - | 绘图模块与文件模块的通信秘钥。**可不填** |
 | OSU_BUFFER_PATH | 缓存路径/osufile | 存储 .osu 文件的地方，可以与主程序相同。 |
 | BUFFER_PATH | 缓存路径/buffer | 存储图像缓存的地方，采用了 sharp 压缩，预期每文件平均占用 70~200KB。<br />会默认存储 webp，保证存储空间和质量。不受 IMAGE_FORMAT 变量影响。 |
 | USE_PROXY | false | 是否使用代理。 |
@@ -35,6 +34,10 @@
 | PROXY_HOST | 127.0.0.1 | 代理的地址。 |
 | PROXY_PORT | 7890 | 代理的端口。 |
 | FORCE_IPV4 | true | 是否强制出站流量只使用 IPv4。<br />适用于代理节点/中转没有 IPv6 出口、目标域名同时有 AAAA 记录时一直超时的情况。<br />开启后通过代理的请求会先在本地解析成 IPv4 再 CONNECT，并保留原始 SNI/Host；设为 false 可关闭。 |
+| DIFF_SCHEME | http | 单图背景服务的协议。<br />与 DIFF_HOST、DIFF_PORT 一起配置；未配置 DIFF_HOST/DIFF_PORT 时不启用该服务，回退到 osu 直连。 |
+| DIFF_HOST | - | 单图背景服务的地址。 |
+| DIFF_PORT | - | 单图背景服务的端口。 |
+| DIFF_AUTH | - | 单图背景服务的鉴权值，请求时发送 `Authentication: Bearer ...`。<br />可填 `admin xxx`，也可填完整的 `Bearer admin xxx`。 |
 | IMAGE_FORMAT | jpg | 绘图模块返回的图片格式。可以使用 webp、jpg、png。<br />强烈推荐使用 webp，但是某些神秘 qq 客户端会出现缩略图预览问题。 |
 | ADVANCED_FORMAT | webp | 部分需要玩家点开的超大面板（无需考虑缩略图预览问题时），会自动使用这个格式。**一般不用改** |
 | CHROME_PROFILE_ROOT | ~/.cache/yumu-image/chrome-profiles | 每个 Bun 进程独享的 Chromium profile 根目录。**多进程部署建议指到服务数据盘**，不要放在 /tmp。 |

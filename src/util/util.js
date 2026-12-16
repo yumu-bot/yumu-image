@@ -43,7 +43,10 @@ const MD5 = crypto.createHash("md5");
  */
 export const CACHE_PATH = path_util.join(os.tmpdir(), "n-bot");
 export const EXPORT_FILE_V3 = process.env.EXPORT_FILE || "";
-export const SUPER_KEY = process.env.SUPER_KEY || "";
+export const DIFF_SCHEME = process.env.DIFF_SCHEME || 'http';
+export const DIFF_HOST = process.env.DIFF_HOST || '';
+export const DIFF_PORT = process.env.DIFF_PORT || '';
+export const DIFF_AUTH = process.env.DIFF_AUTH || '';
 export const OSU_BUFFER_PATH = process.env.OSU_BUFFER_PATH || process.env.OSU_FILE_PATH || path_util.join(CACHE_PATH, "osufile");
 export const IMG_BUFFER_PATH = process.env.BUFFER_PATH || path_util.join(CACHE_PATH, "buffer");
 
@@ -752,100 +755,237 @@ export async function getMapBackground(obj = {}, cover_type = 'cover') {
  * @returns {Promise<string>}
  */
 export async function getDiffBackground(obj = {}, must_full = false) {
-    let path = undefined;
     const default_image_path = getImageFromV3('card-default.webp'); // 应该作为最后的兜底
 
     const bid = obj?.beatmap?.id ?? obj?.beatmap_id;
-    const sid = obj?.beatmapset?.id ?? obj?.beatmapset_id;
     const cover_type = must_full ? 'fullsize' : 'cover';
 
+    // 通过环境变量配置的独立背景服务
+    if (bid != null && isDiffServiceConfigured()) {
+        try {
+            const service_path = await getDiffBackgroundFromService(bid, must_full, default_image_path);
+            if (service_path) {
+                return service_path;
+            }
+        } catch (e) {
+            if (e.response?.status == null) {
+                console.warn("背景服务超时", e.message);
+            } else if (e.response?.status !== 404) {
+                console.warn("背景服务异常", e.response?.status, e.message);
+            }
+        }
+    }
+
+    // 未配置背景服务，或服务不可用/没有获取到背景时，回退到 osu 直连
     try {
-        if (isEmptyString(SUPER_KEY)) {
-            return await getMapBackground(obj, cover_type);
-        }
-
-        const res = await getBackgroundFromDatabase(bid, sid);
-
-        const textData = Buffer.from(res.data).toString('utf8');
-
-        if (textData.includes('"code":404') || textData.includes('Not Found')) {
-            return await getMapBackground(obj, cover_type);
-        }
-        path = res.data;
-
-        if (await cacheManager.get(path)) {
-            return path
-        }
+        const fallback = await getMapBackground(obj, cover_type);
+        return fallback || default_image_path;
     } catch (e) {
-        if (e.response?.status == null) {
-            console.warn("本地背景服务超时", e.message);
-        } else if (e.response?.status !== 404) {
-            console.warn("本地背景服务异常", e.response?.status, e.message);
-        }
-    } finally {
-        asyncBeatMapFromDatabase(bid, sid);
-    }
-
-    // 如果本地有，直接返回
-    if (path && await accessAsync(path)) {
-        cacheManager.set(path, true);
-        return path;
-    }
-
-    // 本地没有（404 或文件不存在），只调用一次远程下载/获取
-    try {
-        const is_dmca = obj?.beatmapset?.availability?.more_information != null;
-        if (is_dmca === false) {
-            deleteBeatMapFromDatabase(bid);
-        }
-
-        path = await getMapBackground(obj, cover_type);
-        return path || default_image_path; // 如果线上也拿不到，返回默认图
-    } catch (error) {
         return default_image_path;
     }
 }
 
 /**
- * 从数据库获取谱面背景
+ * 是否配置了通过环境变量传入的独立背景服务
+ * @return {boolean}
+ */
+function isDiffServiceConfigured() {
+    return !isEmptyString(DIFF_HOST) && !isEmptyString(String(DIFF_PORT));
+}
+
+/**
+ * 独立背景服务的请求地址
+ * @param bid
+ * @return {string}
+ */
+function getDiffBackgroundUrl(bid) {
+    const port = String(DIFF_PORT).trim();
+    return `${DIFF_SCHEME}://${String(DIFF_HOST).trim()}${port ? `:${port}` : ''}/api/beatmaps/${bid}`;
+}
+
+/**
+ * 构造背景服务的请求头。
+ * DIFF_AUTH 可填 `admin xxx`（自动补全 Bearer）或完整的 `Bearer admin xxx`。
+ * @return {Object}
+ */
+function getDiffAuthHeaders() {
+    if (isEmptyString(DIFF_AUTH)) {
+        return {};
+    }
+
+    let auth = String(DIFF_AUTH).trim();
+    if (/^authentication\s*:/i.test(auth)) {
+        auth = auth.slice(auth.indexOf(':') + 1).trim();
+    }
+
+    if (!/^bearer\s+/i.test(auth)) {
+        if (/^admin(?:\s|:|\.|$)/i.test(auth)) {
+            auth = `Bearer ${auth}`;
+        } else {
+            auth = `Bearer admin ${auth}`;
+        }
+    }
+
+    return {
+        "Authentication": auth,
+    };
+}
+
+/**
+ * 判断响应内容是否为图片
+ * @param content_type
+ * @param buffer
+ * @return {boolean}
+ */
+function isImageResponse(content_type = '', buffer = Buffer.alloc(0)) {
+    if (content_type.includes('image/')) {
+        return true;
+    }
+    if (!buffer || buffer.length < 4) {
+        return false;
+    }
+
+    return (
+        (buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF) ||
+        (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47) ||
+        (buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+            buffer.subarray(8, 12).toString('ascii') === 'WEBP') ||
+        buffer.subarray(0, 3).toString('ascii') === 'GIF'
+    );
+}
+
+/**
+ * 从背景服务的文本/JSON 响应中提取背景路径或地址
+ * @param value
+ * @param depth
+ * @return {string|null}
+ */
+function findDiffBackgroundPath(value, depth = 0) {
+    if (typeof value === 'string') {
+        const text = value.trim();
+        if (!text) {
+            return null;
+        }
+        if (/^(https?:\/\/|data:|HTTP_)/i.test(text)) {
+            return text;
+        }
+        if (text.startsWith('/') || /^[A-Za-z]:[\\/]/.test(text)) {
+            return text;
+        }
+        if (/[\\/].+\.(png|jpe?g|webp|gif|bmp)(\?.*)?$/i.test(text)) {
+            return text;
+        }
+        if (/^[^/\s]+\.(png|jpe?g|webp|gif|bmp)(\?.*)?$/i.test(text)) {
+            return text;
+        }
+        return null;
+    }
+
+    if (!value || typeof value !== 'object' || depth > 4) {
+        return null;
+    }
+
+    const keys = [
+        'background', 'background_url', 'bg', 'bg_url',
+        'url', 'path', 'image', 'image_url',
+        'cover', 'fullsize', 'data', 'result'
+    ];
+
+    for (const key of keys) {
+        if (value[key] != null) {
+            const found = findDiffBackgroundPath(value[key], depth + 1);
+            if (found) {
+                return found;
+            }
+        }
+    }
+
+    for (const child of Object.values(value)) {
+        const found = findDiffBackgroundPath(child, depth + 1);
+        if (found) {
+            return found;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * 从配置的背景服务获取单图背景
+ * @param bid
+ * @param must_full
+ * @param default_image_path
+ * @return {Promise<string|null>}
+ */
+async function getDiffBackgroundFromService(bid, must_full = false, default_image_path = getImageFromV3('card-default.webp')) {
+    const cache_key = `diff-bg:${bid}:${must_full ? 'full' : 'cover'}`;
+    const cached = await cacheManager.get(cache_key);
+    if (cached) {
+        if (/^(https?:\/\/|data:)/i.test(cached)) {
+            return await readNetImage(cached, true, default_image_path);
+        }
+        if (await accessAsync(resolveHttpPath(cached))) {
+            return cached;
+        }
+    }
+
+    const res = await getBackgroundFromDatabase(bid);
+
+    const buffer = Buffer.isBuffer(res.data) ? res.data : Buffer.from(res.data ?? '');
+    const content_type = String(res.headers?.['content-type'] ?? '').toLowerCase();
+
+    let result = null;
+
+    if (isImageResponse(content_type, buffer)) {
+        const file_path = path_util.join(IMG_BUFFER_PATH, `diff-bg-${bid}-${must_full ? 'full' : 'cover'}.webp`);
+        try {
+            fs.mkdirSync(IMG_BUFFER_PATH, {recursive: true});
+            const saved = await saveNetImage(file_path, buffer);
+            if (saved) {
+                result = toHttpImagePath(file_path);
+            }
+        } catch (e) {
+            console.warn("背景服务：保存图片失败", e.message);
+        }
+    } else {
+        const text = buffer.toString('utf8').trim();
+        if (text) {
+            let parsed = text;
+            if (text.startsWith('{') || text.startsWith('[') || text.startsWith('"')) {
+                try {
+                    parsed = JSON.parse(text);
+                } catch (_) {
+                }
+            }
+
+            const found = findDiffBackgroundPath(parsed);
+            if (found) {
+                if (/^https?:\/\//i.test(found)) {
+                    result = await readNetImage(found, true, default_image_path);
+                } else {
+                    result = found;
+                }
+            }
+        }
+    }
+
+    if (result) {
+        await cacheManager.set(cache_key, result);
+    }
+
+    return result;
+}
+
+/**
+ * 从环境变量配置的背景服务获取谱面背景
  * @return Promise<string>
  */
-export async function getBackgroundFromDatabase(bid, sid) {
-    return await localAxios.get(`http://127.0.0.1:47150/api/file/local/bg/${bid}`, {
-        headers: {
-            "SET_ID": sid,
-            "AuthorizationX": SUPER_KEY,
-        },
-        timeout: 500,
+export async function getBackgroundFromDatabase(bid) {
+    return await localAxios.get(getDiffBackgroundUrl(bid), {
+        headers: getDiffAuthHeaders(),
+        timeout: 2000,
         __no_wait: true,
     });
-}
-
-/**
- * 向服务器提交异步任务
- */
-export function asyncBeatMapFromDatabase(bid, sid) {
-    localAxios.get(`http://127.0.0.1:47150/api/file/local/async/${bid}`, {
-        headers: {
-            "SET_ID": sid,
-            "AuthorizationX": SUPER_KEY,
-        }
-    }).catch(_ => {
-    })
-}
-
-
-/**
- * 向服务器提交删除谱面任务
- */
-export function deleteBeatMapFromDatabase(bid) {
-    axios.get(`http://127.0.0.1:47150/api/file/remove/bid/${bid}`, {
-        proxy: {},
-        headers: {
-            "AuthorizationX": SUPER_KEY,
-        }
-    }).catch(_ => {
-    })
 }
 
 /**
