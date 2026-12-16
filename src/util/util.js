@@ -799,8 +799,28 @@ function isDiffServiceConfigured() {
  * @return {string}
  */
 function getDiffBackgroundUrl(bid) {
+    return `${getDiffBackgroundServiceBaseUrl()}/api/beatmaps/${bid}`;
+}
+
+/**
+ * 独立背景服务的基础地址
+ * @return {string}
+ */
+export function getDiffBackgroundServiceBaseUrl() {
+    if (!isDiffServiceConfigured()) {
+        return '';
+    }
     const port = String(DIFF_PORT).trim();
-    return `${DIFF_SCHEME}://${String(DIFF_HOST).trim()}${port ? `:${port}` : ''}/api/beatmaps/${bid}`;
+    return `${DIFF_SCHEME}://${String(DIFF_HOST).trim()}${port ? `:${port}` : ''}`;
+}
+
+/**
+ * 独立背景服务完整路径模板（不包含鉴权信息）
+ * @return {string}
+ */
+export function getDiffBackgroundUrlTemplate() {
+    const base = getDiffBackgroundServiceBaseUrl();
+    return base ? `${base}/api/beatmaps/{bid}` : '';
 }
 
 /**
@@ -981,7 +1001,9 @@ async function getDiffBackgroundFromService(bid, must_full = false, default_imag
  * @return Promise<string>
  */
 export async function getBackgroundFromDatabase(bid) {
-    return await localAxios.get(getDiffBackgroundUrl(bid), {
+    const url = getDiffBackgroundUrl(bid);
+    console.log(loggerTime(`背景服务请求: ${url}`));
+    return await localAxios.get(url, {
         headers: getDiffAuthHeaders(),
         timeout: 2000,
         __no_wait: true,

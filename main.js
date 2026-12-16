@@ -1,6 +1,7 @@
 import {
     CACHE_PATH, EXPORT_FILE_V3, FORCE_IPV4, getProxyAgent,
     IMG_BUFFER_PATH,
+    getDiffBackgroundUrlTemplate,
     initPath,
     loggerTime,
     OSU_BUFFER_PATH
@@ -347,4 +348,5 @@ if (!shuttingDown) {
     console.log("Chromium profile 根目录: ", getChromeProfileRoot());
     console.log("当前代理: ", getProxyAgent()?.proxy?.host ?? 'undefined');
     console.log("强制 IPv4: ", FORCE_IPV4 ? '开启' : '关闭');
+    console.log("背景服务: ", getDiffBackgroundUrlTemplate() || '未配置（使用 osu 直连）');
 }
