@@ -799,7 +799,7 @@ function isDiffServiceConfigured() {
  * @return {string}
  */
 function getDiffBackgroundUrl(bid) {
-    return `${getDiffBackgroundServiceBaseUrl()}/api/beatmaps/${bid}`;
+    return `${getDiffBackgroundServiceBaseUrl()}/api/beatmaps/${bid}/background`;
 }
 
 /**
@@ -820,7 +820,7 @@ export function getDiffBackgroundServiceBaseUrl() {
  */
 export function getDiffBackgroundUrlTemplate() {
     const base = getDiffBackgroundServiceBaseUrl();
-    return base ? `${base}/api/beatmaps/{bid}` : '';
+    return base ? `${base}/api/beatmaps/{bid}/background` : '';
 }
 
 /**
