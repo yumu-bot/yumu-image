@@ -307,7 +307,7 @@ export async function card_A4(data = {
     return svg
 }
 
-function getStatWidthArr(stat_sum = 1, passed = true, stat_arr = [], minWidth = 10, fullWidth = 325, interval = 5) {
+export function getStatWidthArr(stat_sum = 1, passed = true, stat_arr = [], minWidth = 10, fullWidth = 325, interval = 5) {
     let stat_width_arr = [];
     let remain_width = fullWidth;
     let remain_width_calc;
@@ -355,7 +355,7 @@ function getStatWidthArr(stat_sum = 1, passed = true, stat_arr = [], minWidth = 
     return stat_width_arr;
 }
 
-function getStatArr(score = {statistics: {
+export function getStatArr(score = {statistics: {
         perfect: 0,
         great: 104,
         good: 0,
@@ -383,7 +383,7 @@ function getStatArr(score = {statistics: {
     return config[mode] || config[0] ;
 }
 
-function getStatColorsArr(mode = 0) {
+export function getStatColorsArr(mode = 0) {
     const colors = [
         [colorArray.cyan, colorArray.green, colorArray.yellow, colorArray.pink], // mode 0
         [colorArray.cyan, colorArray.green, colorArray.pink],            // mode 1

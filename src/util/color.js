@@ -766,6 +766,25 @@ export function getUserRankColor(rank = 0) {
 }
 
 /**
+ * 获取玩家名次的渐变色组：
+ * #1 gold / #2 silver / #3 bronze / #4 及以后使用 PanelColor.top
+ * @param rank {number}
+ * @return {[string, string]}
+ */
+export function getUserRankColors(rank = 0) {
+    switch (rank) {
+        case 1:
+            return colorArray.gold;
+        case 2:
+            return colorArray.silver;
+        case 3:
+            return colorArray.bronze;
+        default:
+            return [PanelColor.middle(), PanelColor.overlay()];
+    }
+}
+
+/**
 
  * https://github.com/ppy/osu-web/blob/6fcd85eb006ce7699d6f747597435c01344b2d2d/resources/js/profile-page/rank.tsx#L19-L46
  *
@@ -1239,4 +1258,3 @@ export function getBadgeColor(badge_name = '') {
         return '#1c1719'
     }
 }
-
