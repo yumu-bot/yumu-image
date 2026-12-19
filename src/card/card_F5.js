@@ -1,7 +1,7 @@
 import {PanelDraw} from "../util/panelDraw.js";
 import {getMultipleTextPath, poppinsBold} from "../util/font.js";
 import {floor, floors, getImage, getImageFromV3, normalize, rounds} from "../util/util.js";
-import {colorArray, getModColor, getUserRankColors, PanelColor} from "../util/color.js";
+import {changeHexOKLabLightness, colorArray, getModColor, getUserRankColors, PanelColor} from "../util/color.js";
 import {getRankBackground} from "../util/star.js";
 import {drawScoreStatBar, getScoreRuleset, getStatColorsForCard} from "../util/scoreStat.js";
 
@@ -11,7 +11,7 @@ import {drawScoreStatBar, getScoreRuleset, getStatColorsForCard} from "../util/s
 export const CARD_F5_WIDTH = 879
 export const CARD_F5_SKEW = 62
 export const CARD_F5_BBOX_WIDTH = CARD_F5_WIDTH + CARD_F5_SKEW
-export const CARD_F5_HEIGHT = 358
+export const CARD_F5_HEIGHT = 355
 
 /**
  * 大卡片（PSD: card P5），在面板中占据 2x2 个小卡片的位置。
@@ -29,12 +29,12 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     const pass = stat?.pass ?? match_score?.passed ?? true
 
     /* ---------------- 基础与背景 ---------------- */
-    const base_shape = PanelDraw.RoundedParallelogram(0, 2, CARD_F5_WIDTH, 355, CARD_F5_SKEW, 0, 24, PanelColor.middle(), 1)
-    const base_clip_shape = PanelDraw.RoundedParallelogram(0, 2, CARD_F5_WIDTH, 355, CARD_F5_SKEW, 0, 24, 'none', 1)
+    const base_shape = PanelDraw.RoundedParallelogram(0, 0, CARD_F5_WIDTH, 355, CARD_F5_SKEW, 0, 24, PanelColor.middle(), 1)
+    const base_clip_shape = PanelDraw.RoundedParallelogram(0, 0, CARD_F5_WIDTH, 355, CARD_F5_SKEW, 0, 24, 'none', 1)
     const base_shadowed = PanelDraw.Shadow(base_shape, 2, 2, 1, PanelColor.base(), 0.5)
 
     const rank_background = getRankBackground(rank, pass)
-    const background = getImage(0, 2, CARD_F5_BBOX_WIDTH, 355, rank_background, 0.5)
+    const background = getImage(0, 0, CARD_F5_BBOX_WIDTH, 355, rank_background, 0.4)
 
     /* ---------------- 头像与名称 ---------------- */
     // 卡片右缘从 902 扩到 941 后，头像 / 名牌按新中心右移 19（451 → 470）
@@ -57,7 +57,7 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     // 胶囊中线 = 22 + 40 / 2 = 42；30px 数字的墨迹中心在 baseline 上方约 10.95px → baseline 53
     // 斜向渐变：从底部 x=80% 到顶部 x=20%，亮色在顶部
     const ranking_pill = PanelDraw.LinearGradientParallelogram(
-        77, 22, 60, 40, 7, 0, 6, getUserRankColors(ranking), [80, 20], [100, 0]
+        77, 22, 60, 40, 7, 0, 6, getUserRankColors(ranking).map(color => changeHexOKLabLightness(color, -0.2)), [80, 20], [100, 0]
     ) + getMultipleTextPath([{
         font: poppinsBold,
         text: '#',
@@ -72,7 +72,7 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
 
     // 判定胶囊：文案 / 色组来自 panel_F4 的 getMatchScoreAdvancedJudgeF4
     const judge_text = judge_data?.judge ?? (pass ? 'CLEAR' : 'FAIL')
-    const judge_colors = judge_data?.colors ?? (pass ? colorArray.cyan : colorArray.red)
+    const judge_colors = (judge_data?.colors ?? (pass ? colorArray.cyan : colorArray.red)).map(color => changeHexOKLabLightness(color, -0.2))
     const judge_width = Math.max(110, Math.ceil(poppinsBold.getTextWidth(judge_text, 30) + 16))
     // 斜向渐变：从底部 x=80% 到顶部 x=20%，亮色在顶部（与排名胶囊一致）
     const clear_pill = PanelDraw.LinearGradientParallelogram(
@@ -152,7 +152,7 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     const combo_bar_base = PanelDraw.RoundedParallelogram(458, 277, combo_bar_width_max, 25, 4, 0, 6, PanelColor.top(), 1)
     const combo_bar_width = normalize(achieved_combo ?? 0, max_combo, 0, combo_bar_width_max, 10)
     const combo_bar = combo_bar_width > 0 ? PanelDraw.LinearGradientParallelogram(
-        458, 277, combo_bar_width, 25, 4, 0, 6, colorArray.green
+        458, 277, combo_bar_width, 25, 4, 0, 6, colorArray.light_green.map(color => changeHexOKLabLightness(color, -0.1))
     ) : ''
     const combo_text = getMultipleTextPath([{
         font: poppinsBold,
@@ -172,7 +172,7 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     const acc_bar_base = PanelDraw.RoundedParallelogram(668, 277, acc_bar_width_max, 25, 4, 0, 6, PanelColor.top(), 1)
     const acc_bar_width = normalize(accuracy ?? 0, 1, (min_accuracy ?? 0) - 0.01, acc_bar_width_max, 10)
     const acc_bar = acc_bar_width > 0 ? PanelDraw.LinearGradientParallelogram(
-        668, 277, acc_bar_width, 25, 4, 0, 6, colorArray.red
+        668, 277, acc_bar_width, 25, 4, 0, 6, colorArray.red.map(color => changeHexOKLabLightness(color, -0.1))
     ) : ''
     const acc_text = getMultipleTextPath([{
         font: poppinsBold,
@@ -189,7 +189,7 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     /* ---------------- 判定分布 ---------------- */
     const mode = getScoreRuleset(match_score)
 
-    // 大卡底形是斜向平行四边形（RoundedParallelogram(0, 2, 879, 355, 62)）。
+    // 大卡底形是斜向平行四边形（RoundedParallelogram(0, 0, 879, 355, 62)）。
     // statistic 条的左右留白要对应到“同一水平线”上的两条斜边，而不是卡片整体 bbox 的左右边界。
     const stat_y = 322
     const stat_height = 15
@@ -220,7 +220,8 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
         min_width: 30,
         font_size: 24,
         label_y: 338,
-        colors: getStatColorsForCard(mode),
+        // 判定分布颜色整体压暗一档，避免在深色卡片上过亮
+        colors: getStatColorsForCard(mode).map(group => group.map(color => changeHexOKLabLightness(color, -0.3))),
         labels: true,
     }).svg
 

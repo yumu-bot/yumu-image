@@ -19,7 +19,7 @@ import {PanelGenerate} from "../util/panelGenerate.js";
 import {avatars2Task, imageDownloader} from "../util/download.js";
 import {getMultipleTextPath, poppinsBold} from "../util/font.js";
 import {PanelDraw} from "../util/panelDraw.js";
-import {colorArray} from "../util/color.js";
+import {changeHexOKLabLightness, colorArray} from "../util/color.js";
 
 export const router = createImageRouter(panel_F4);
 
@@ -45,11 +45,15 @@ if (CARD_F5_BBOX_WIDTH + F4_BIG_STEP !== F4_CONTENT_WIDTH) {
     throw new Error('panel_F4: 大卡与小卡的内容总宽不一致');
 }
 const F4_ROW_STEP = 195;
-const F4_BODY_Y = 488;
+// 布局坐标与卡片底形可见顶边一致（card_F4 / card_F5 的底形均从局部 y = 0 开始）。
+const F4_BODY_Y = 490; // 比分条大块底边（330 + 120 = 450）+ 40
 const F4_BANNER_Y = 330;
-const F4_SMALL_HEIGHT = 164;
-const F4_BIG_HEIGHT = 358;
-const F4_BOTTOM_MARGIN = 38;
+const F4_SMALL_HEIGHT = 160;
+const F4_BIG_HEIGHT = 355;
+// 默认 3 行小卡布局：内容底部 490 + 390 + 160 = 1040，加底部 40 = 1080
+const F4_BOTTOM_MARGIN = 40;
+const F4_DEFAULT_CONTENT_BOTTOM = F4_BODY_Y + F4_ROW_STEP * 2 + F4_SMALL_HEIGHT;
+const F4_DEFAULT_PANEL_HEIGHT = F4_DEFAULT_CONTENT_BOTTOM + F4_BOTTOM_MARGIN;
 
 /* --------------------------- 上侧 team-vs 比分条 --------------------------- */
 // 胜负块与比分条统一使用 10° 斜角（tan10° ≈ 0.1763）：
@@ -78,6 +82,12 @@ const F4_BANNER_BAR_MID_RIGHT_EDGE = F4_BANNER_BAR_X_RIGHT + F4_BANNER_BAR_W + F
 // 进度按 1 - (1 - 差值 / 100万)^2 的平方缓出：50 万时 75%，100 万时 100%
 const F4_BANNER_DIFF_FULL = 1000000;
 const F4_BANNER_DIFF_EDGE_INSET = 500;
+// 分差文字字号与间距：进度条最窄时也必须让分差文字与大平行四边形保持 20px
+const F4_BANNER_DIFF_TEXT_SIZE = 30;
+const F4_BANNER_DIFF_TEXT_GAP = 20;
+// 两个大平行四边形最靠近中点的边界（左侧块的右上角 / 右侧块的左下角）
+const F4_BANNER_BLOCK_LEFT_INNER = F4_BANNER_BLOCK_X_LEFT + F4_BANNER_BLOCK_W + F4_BANNER_BLOCK_SKEW;
+const F4_BANNER_BLOCK_RIGHT_INNER = F4_BANNER_BLOCK_X_RIGHT;
 // 总分文字跟随进度条内侧端点；左右各再外移 20px，让两个分数之间比 20px 的条形空隙更宽
 const F4_BANNER_TOTAL_GAP_EXTRA = 20;
 
@@ -184,9 +194,24 @@ export async function panel_F4(
     // 插入背景图
     svg = setImage(svg, 0, 0, 1920, 320, await getMapBackground(round?.beatmap, 'cover'), reg_banner, 0.7);
 
-    // 面板高度：默认 1080；卡片放不下时只向下扩展（保留底部留白）
-    const content_bottom = Math.max(maxBottom || 0, 1042)
-    const panel_height = Math.max(1080, Math.ceil(content_bottom + F4_BOTTOM_MARGIN))
+    // 每边最多 1 人时只有一张大卡：面板按大卡底部 + 留白收紧，
+    // 不再套用默认面板高度，避免大卡下方空出一整行
+    const max_team_count = is_team_vs
+        ? Math.max(
+            scores.filter(score => score?.match?.team === 'red').length,
+            scores.filter(score => score?.match?.team === 'blue').length
+        )
+        : 0
+    const single_big_card_layout = is_team_vs && max_team_count === 1
+
+    // 面板高度：默认 1080；卡片放不下时只向下扩展
+    const content_bottom = single_big_card_layout
+        ? (maxBottom || 0)
+        : Math.max(maxBottom || 0, F4_DEFAULT_CONTENT_BOTTOM)
+    const panel_height = Math.max(
+        single_big_card_layout ? 0 : F4_DEFAULT_PANEL_HEIGHT,
+        Math.ceil(content_bottom + F4_BOTTOM_MARGIN)
+    )
     const card_height = panel_height - 290
 
     svg = setText(svg, panel_height, reg_panelheight);
@@ -302,10 +327,23 @@ function drawTeamScoreBanner(round = {}, team = 'red', team_scores = [], enemy_s
     const diff = team_score - enemy_score
     const diff_text = (diff > 0 ? '+' : '') + diff
 
+    // 先取红蓝双方各自的分差文字宽度：进度条最短时，分差文字的左/右边缘
+    // 仍需与大平行四边形保持 20px，因此两个方向都要用对应分差文字的宽度来限制
+    const red_score = team === 'red' ? team_score : enemy_score
+    const blue_score = team === 'blue' ? team_score : enemy_score
+    const red_diff = red_score - blue_score
+    const blue_diff = blue_score - red_score
+    const red_diff_text = (red_diff > 0 ? '+' : '') + red_diff
+    const blue_diff_text = (blue_diff > 0 ? '+' : '') + blue_diff
+    const red_diff_width = poppinsBold.getTextWidth(red_diff_text, F4_BANNER_DIFF_TEXT_SIZE)
+    const blue_diff_width = poppinsBold.getTextWidth(blue_diff_text, F4_BANNER_DIFF_TEXT_SIZE)
+
     const score_score = floors(team_score, -4)
 
-    // 胜方用 green，负方用 red
-    const colors = label === 'WIN!' ? colorArray.green : colorArray.red
+    // 胜负块与进度条统一按队伍用 colorArray 的 red / blue；
+    // 失败的队伍再稍微调暗一点，让胜负区分仍然可见
+    const colors = (team === 'blue' ? colorArray.blue : colorArray.red)
+        .map(color => label === 'LOSS...' ? changeHexOKLabLightness(color, -0.3) : color)
     const gradient_x = mirrored ? [100, 0] : [0, 100]
 
     // 左右两侧的大胜负块（斜角同向）
@@ -318,19 +356,27 @@ function drawTeamScoreBanner(round = {}, team = 'red', team_scores = [], enemy_s
     // 左右同向 10°，两条之间始终留 20px；内侧端点取整后，比分相等时中平线空隙以 960 为中心（950 / 970）。
     const diff_ratio = Math.min(Math.abs(diff), F4_BANNER_DIFF_FULL) / F4_BANNER_DIFF_FULL
     const diff_progress = 1 - (1 - diff_ratio) * (1 - diff_ratio)
-    const lead = diff > 0 // 当前这一队是否领先
     const shift_left_win = 1920 - F4_BANNER_DIFF_EDGE_INSET - F4_BANNER_BAR_MID_RIGHT // 469.6 → 1420
     const shift_right_win = F4_BANNER_BAR_MID_LEFT - F4_BANNER_DIFF_EDGE_INSET // 470.4 → 500
-    const shift = mirrored
-        ? (lead ? shift_right_win : shift_left_win)
-        : (lead ? shift_left_win : shift_right_win)
-    // 领先的一侧进度条变长：左队领先 → 指针向右；右队领先 → 指针向左
-    const direction = mirrored ? (lead ? -1 : 1) : (lead ? 1 : -1)
-    // 内侧端点（中平线处）四舍五入到整数 px，文字锚点和条形边界共用它，避免亚像素偏移
-    const bar_inner_mid = Math.round(
-        (mirrored ? F4_BANNER_BAR_MID_LEFT : F4_BANNER_BAR_MID_RIGHT)
-        + direction * shift * diff_progress
+    // 两条进度条共用同一个「指针」：以左侧进度条的内端为基准，
+    // 右侧进度条内端 = 指针 + 20，因此限制一侧后另一侧也会一起被调整
+    const pointer_left_raw = Math.round(
+        F4_BANNER_BAR_MID_RIGHT
+        + (red_score > blue_score ? 1 : -1) * (red_score > blue_score ? shift_left_win : shift_right_win) * diff_progress
     )
+    // 左侧分差文字右对齐到指针：左边缘 = 指针 - 红方文字宽
+    // → 指针 ≥ 左侧大块最右边界 + 20 + 红方文字宽
+    const pointer_left_min = Math.ceil(
+        F4_BANNER_BLOCK_LEFT_INNER + F4_BANNER_DIFF_TEXT_GAP + red_diff_width
+    )
+    // 右侧分差文字左对齐到（指针 + 20）：右边缘 = 指针 + 20 + 蓝方文字宽
+    // → 指针 ≤ 右侧大块最左边界 - 20 - 蓝方文字宽 - 20
+    const pointer_left_max = Math.floor(
+        F4_BANNER_BLOCK_RIGHT_INNER - F4_BANNER_DIFF_TEXT_GAP - blue_diff_width - F4_BANNER_BAR_GAP
+    )
+    const pointer_left = Math.max(pointer_left_min, Math.min(pointer_left_max, pointer_left_raw))
+    // 内侧端点（中平线处）取整数 px，文字锚点和条形边界共用它，避免亚像素偏移
+    const bar_inner_mid = mirrored ? pointer_left + F4_BANNER_BAR_GAP : pointer_left
 
     // 外侧端点固定，内侧端点（中平线处）由分差决定 → 得到该侧进度条的 x / 宽度
     const bar_x = mirrored ? bar_inner_mid - F4_BANNER_BAR_SKEW / 2 : F4_BANNER_BAR_X_LEFT
@@ -428,17 +474,17 @@ function component_F4Total(round = {}) {
 
 /**
  * 沿用 F3 的 p1_size（大卡片数量）规则：
- * - team-vs：每队 <=2 全大卡，<=4 一张大卡，否则全小卡
+ * - team-vs：每队 <=5 一张大卡 + 其余小卡，否则全小卡
  * - head vs head：<=4 全大卡，<=6 三张，<=8 两张，<=10 一张，否则全小卡
  *
  * 只是“候选值”。新的大卡片是 2x2，所以会从这个值向下尝试，
- * 选择能让内容保持在 1920x1080 内的最大 p1_size。
+ * 选择能让内容保持在默认面板高度内的最大 p1_size。
  * 全小卡仍放不下时（p1_size = 0）允许向下延伸面板高度。
  */
 function getF3P1Size(count = 0, is_team_vs = false) {
     if (is_team_vs) {
-        if (count <= 2) return count
-        if (count <= 4) return 1
+        if (count <= 0) return 0
+        if (count <= 5) return 1
         return 0
     }
 
@@ -533,9 +579,13 @@ function pickP1Size(count = 0, is_team_vs = false) {
     const cols = is_team_vs ? 2 : 4
     const candidate = Math.min(getF3P1Size(count, is_team_vs), count)
 
+    // team-vs 每边最多 5 人时固定保留 1 大卡 + 其余小卡，
+    // 即使这一排布超过 1080 也优先保留大卡（面板高度会随之下扩）
+    if (is_team_vs && count <= 5) return candidate
+
     for (let p1 = candidate; p1 >= 0; p1--) {
         const {maxBottom} = layoutGroup(count, p1, cols, F4_START_X)
-        if (maxBottom <= 1080) return p1
+        if (maxBottom <= F4_DEFAULT_CONTENT_BOTTOM) return p1
     }
 
     // 全部小卡也放不下时允许向下延伸，仍然优先不用大卡
