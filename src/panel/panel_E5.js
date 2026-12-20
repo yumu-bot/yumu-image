@@ -266,6 +266,7 @@ export async function panel_E5(data = {
         'S': ['Score (!yms)', 'S'],
         'L': ['Leader Board (!yml)', 'L'],
         'T': ['Today Bests (!ymt)', 'T'],
+        'VS': ['Versus Score (!ymvs)', 'VS'],
     };
 
     let panel_name_svg;
