@@ -225,10 +225,13 @@ export function card_F4(match_score = {}, max_combo = 0, max_score = 0, min_scor
     <clipPath id="${clip_avatar}">
         ${avatar_clip_shape}
     </clipPath>
+    <filter id="blur-CF4-BG" height="110%" width="110%" x="-5%" y="-5%" filterUnits="userSpaceOnUse">
+        <feGaussianBlur in="userSpaceOnUse" stdDeviation="15" result="blur"/>
+    </filter>
 </defs>
 <g id="Card_F4">
     ${base_shadowed}
-    <g clip-path="url(#${clip_base})">
+    <g clip-path="url(#${clip_base})" filter="url(#blur-CF4-BG)">
         ${background}
     </g>
     ${score_bar_base}

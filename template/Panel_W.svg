@@ -39,12 +39,12 @@
     <g id="Background">
         <rect y="290" width="1920" height="790" rx="20" ry="20" style="fill: #2a2226;"/>
         <g filter="url(#blur-PE-BG)" style="clip-path: url(#clippath-PE-BG);">
-        </g>
-        <g mask="url(#mask-W-RankLeft)" style="clip-path: url(#clippath-PE-BG);">
-            <g id="Background_RankLeft"></g>
-        </g>
-        <g mask="url(#mask-W-RankRight)" style="clip-path: url(#clippath-PE-BG);">
-            <g id="Background_RankRight"></g>
+            <g mask="url(#mask-W-RankLeft)">
+                <g id="Background_RankLeft"></g>
+            </g>
+            <g mask="url(#mask-W-RankRight)">
+                <g id="Background_RankRight"></g>
+            </g>
         </g>
     </g>
     <g id="TopLeftCard">

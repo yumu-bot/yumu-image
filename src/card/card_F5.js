@@ -233,10 +233,13 @@ export function card_F5(match_score = {}, max_combo = 0, max_score = 0, min_scor
     <clipPath id="clippath-CF5-avatar">
         ${avatar_clip_shape}
     </clipPath>
+    <filter id="blur-CF5-BG" height="110%" width="110%" x="-5%" y="-5%" filterUnits="userSpaceOnUse">
+        <feGaussianBlur in="userSpaceOnUse" stdDeviation="15" result="blur"/>
+    </filter>
 </defs>
 <g id="Card_F5">
     ${base_shadowed}
-    <g clip-path="url(#clippath-CF5-base)">
+    <g clip-path="url(#clippath-CF5-base)" filter="url(#blur-CF5-BG)">
         ${background}
     </g>
     <g clip-path="url(#clippath-CF5-avatar)">
