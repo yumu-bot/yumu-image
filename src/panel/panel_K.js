@@ -157,8 +157,8 @@ export async function panel_K(data = {
 
     // 面板文字
     const panel_name = is_vs ?
-        getPanelNameSVG('Skill VS v6.1 (!ymkv)', 'KV') :
-        getPanelNameSVG('Skill v6.1 (!ymk)', 'K')
+        getPanelNameSVG('Skill VS v7 (!ymkv)', 'KV') :
+        getPanelNameSVG('Skill v7 (!ymk)', 'K')
 
     // 插入文字
     svg = setTexts(svg, [panel_name, middle], reg_index);

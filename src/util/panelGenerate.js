@@ -1081,8 +1081,9 @@ export const PanelGenerate = {
             creator = '',
             title = '',
             title_unicode = '',
-            aliases = []
+            aliases
         } = beatmapset
+        const aliasList = Array.isArray(aliases) ? aliases : []
 
         const cv = cover ?? getIndexOrNull(results, 0)
         const bg = background ?? getIndexOrNull(results, 1)
@@ -1105,7 +1106,7 @@ export const PanelGenerate = {
         const artist2 = torus.cutStringTail(artist, 24,
             500 - 10 - mods_width - torus.getTextWidth(' // ' + creator, 24), true);
 
-        const title2 = (aliases.length > 0) ? String(aliases[0]) : (title === title_unicode) ? '' : title_unicode;
+        const title2 = (aliasList.length > 0) ? String(aliasList[0]) : (title === title_unicode) ? '' : title_unicode;
         const index_b = (pp <= 10000) ? String(Math.round(pp)) : floor(pp, 1, -1);
 
         // 这是大概的进度

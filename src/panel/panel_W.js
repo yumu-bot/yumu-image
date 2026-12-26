@@ -1318,8 +1318,9 @@ const PanelWGenerate = {
             artist = '',
             creator = '',
             id: sid = 0,
-            aliases = []
+            aliases
         } = beatmapset
+        const aliasList = Array.isArray(aliases) ? aliases : []
 
         /**
          * @type string
@@ -1339,7 +1340,7 @@ const PanelWGenerate = {
 
         return {
             title: title,
-            title_unicode: (aliases.length > 0) ? String(aliases[0]) : title_unicode,
+            title_unicode: (aliasList.length > 0) ? String(aliasList[0]) : title_unicode,
             artist: artist,
             difficulty_name: difficulty,
             bid: bid,
