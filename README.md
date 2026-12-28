@@ -151,6 +151,7 @@ Bun 的 chrome backend **每个 Bun 进程启动一个 Chromium 主进程**。�
   - A14: 玩家谱面 E
   - A15: 顶流成绩 TP
   - A16: 群内榜单 LG
+  - A17: 群组统计 GF
 - B: PPM 评分系统 PM
   - B1: PP- PM/PV
   - B2: 骂娘谱面解析 MM
