@@ -80,7 +80,9 @@ export const PanelGenerate = {
         /**
          * @type {string}
          */
-        const bg = background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url
+        const bg = (user?.qq > 0)
+            ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
+            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url)
 
         /**
          * @type {string}
@@ -101,6 +103,7 @@ export const PanelGenerate = {
         const left2 = country + (user?.statistics?.country_rank ? ('#' + user.statistics.country_rank) : '');
 
         const isBot = user?.is_bot;
+        const pp = user?.pp ?? user?.statistics?.pp ?? 0;
 
         const isNotPlayed = user?.statistics?.level_current <= 1 && user?.statistics?.level_progress === 0
         const hasEstimated = user?.estimate_pp > 0
@@ -113,13 +116,13 @@ export const PanelGenerate = {
         let status = 'AFK';
 
         if (isBot)              status = 'BOT';
-        else if (user?.pp > 0)  status = 'HAS_PP';
+        else if (pp > 0)        status = 'HAS_PP';
         else if (isNotPlayed)   status = 'NOT_PLAYED';
         else if (hasEstimated)  status = 'ESTIMATED';
 
         const config = {
             'BOT':        { b: '',  m: 'BOT' },
-            'HAS_PP':     { b: Math.round(user.pp).toString(), m: 'PP' },
+            'HAS_PP':     { b: Math.round(pp).toString(), m: 'PP' },
             'NOT_PLAYED': { b: '',  m: 'NOT_PLAYED' },
             'ESTIMATED':  { b: Math.round(user.estimate_pp).toString(), m: '?' },
             'AFK':        { b: '',  m: 'AFK' }
@@ -132,6 +135,10 @@ export const PanelGenerate = {
         const pp_d = (historyUser != null) ? Math.round((user.pp - historyUser?.statistics?.pp) * 100) / 100 : 0
         let right1 = (pp_d > 0) ? '+' + pp_d + 'PP' :
             ((pp_d < 0) ? pp_d + 'PP' : (is_team_member ? '[' + user.team.short_name + ']' : ''))
+
+        if (user?.qq > 0) {
+            right1 = 'QQ: ' + user.qq;
+        }
 
         // 右侧靠上小字 right0：globalRank 提升差值（数值减少才算提升，且自身 rank 不能为 0）
         let right0 = '';
@@ -184,7 +191,9 @@ export const PanelGenerate = {
         const right3m = 'x';
 
         const av = avatar ?? user?.avatar_url;
-        const bg = background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url;
+        const bg = (user?.qq > 0)
+            ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
+            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url);
 
         return {
             background: bg,
@@ -262,7 +271,9 @@ export const PanelGenerate = {
         /**
          * @type {string}
          */
-        const bg = background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url;
+        const bg = (user?.qq > 0)
+            ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
+            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url);
 
         /**
          * @type {string}

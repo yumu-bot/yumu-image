@@ -13,7 +13,7 @@ import {
 import {card_A1} from "../card/card_A1.js";
 import {PanelGenerate} from "../util/panelGenerate.js";
 import {card_A2} from "../card/card_A2.js";
-import {torus, torusBold} from "../util/font.js";
+import {torusBold} from "../util/font.js";
 import {getRandomBannerPath} from "../util/mascotBanner.js";
 import {imageDownloader, users2Task} from "../util/download.js";
 
@@ -99,33 +99,13 @@ export async function panel_A17(data = {
     svg = setText(svg, panelHeight, reg_panelheight);
     svg = setText(svg, cardHeight, reg_cardheight);
 
-    // 左侧统计数据
-    const stats = [
-        ['user_count', 'user count'],
-        ['bind_count', 'bind count'],
-        ['unbind_count', 'unbind count'],
-    ];
-
-    const stat_texts = stats.map(([key, label], i) => {
-        const y = 274 + i * 21;
-        const label_text = label + ': ';
-        const value_x = 40 + torus.getTextWidth(label_text, 18);
-
-        return torus.getTextPath(label_text, 40, y, 18, 'left baseline', '#bbb')
-            + torusBold.getTextPath(String(group?.[key] ?? 0), value_x, y, 20, 'left baseline', '#fff');
-    });
-
-    // 右下角过滤统计
-    const filter_title = torus.getTextPath('filter count', 1880, 252, 22, 'right baseline', '#bbb');
-    const filter_value = torusBold.getTextPath(String(group?.filter_count ?? 0), 1880, 315, 68, 'right baseline', '#fff');
-
     // 底部分页
     const page = torusBold.getTextPath(
         'page: ' + (data?.page || 0) + ' of ' + (data?.max_page || 0),
         1920 / 2, panelHeight - 15, 20, 'center baseline', '#fff', 0.6
     );
 
-    svg = setTexts(svg, [panel_name, ...stat_texts, filter_title, filter_value, page], reg_index);
+    svg = setTexts(svg, [panel_name, page], reg_index);
 
     // 插入横幅
     svg = setCustomBanner(svg, data?.group?.banner ?? null, reg_banner);
@@ -146,12 +126,12 @@ export function group2cardA2(group = {}) {
         title1: group?.group_name ?? '-',
         title2: String(group?.group_id ?? '-'),
         title3: '',
-        left1: '',
-        left2: '',
-        left3: '',
+        left1: 'user count: ' + (group?.user_count ?? 0),
+        left2: 'bind count: ' + (group?.bind_count ?? 0),
+        left3: 'unbind count: ' + (group?.unbind_count ?? 0),
         right1: '',
-        right2: '',
-        right3b: '',
+        right2: 'filter count',
+        right3b: String(group?.filter_count ?? 0),
         right3m: '',
     };
 }
