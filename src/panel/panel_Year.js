@@ -186,7 +186,6 @@ function renderMode(data, mode, avatarImage, scores, covers) {
     y += 28;
     parts.unshift(rect(48, overviewStart, 864, y - overviewStart, '#382e38'));
     y += 24;
-    const notes = Array.isArray(mode.notes) ? [...mode.notes] : [];
     for (const story of mode.selected_stories) {
         const top = y;
         const start = parts.length;
@@ -242,10 +241,8 @@ function renderMode(data, mode, avatarImage, scores, covers) {
             y = Math.max(y + 20, rowTop + (cover ? 132 : 40));
             parts.splice(rowStart, 0, rect(76, rowTop, 808, y - rowTop, '#2c252e', 12));
         }
-        if (story.type === 'BEST_PP_DAY') notes.push('单日谱面纪录 pp 提升为未加权值, 不是账户 pp 净增.');
         y += 28;
         parts.splice(start, 0, rect(48, top, 864, y - top, '#382e38'), rect(48, top + 24, 5, 42, color, 2));
-        if (Array.isArray(story.notes)) notes.push(...story.notes);
         y += 20;
     }
     if (text(mode.comment).trim() && !repeatsFacts(text(mode.comment), facts.join('\n'))) {
@@ -257,17 +254,6 @@ function renderMode(data, mode, avatarImage, scores, covers) {
         y += 30;
         parts.splice(start, 0, rect(48, top, 864, y - top, '#433341'));
         y += 24;
-    }
-    const cutoff = date(data.cutoff);
-    const footnotes = [
-        '用户名和头像为当前资料, 不代表目标年份的历史资料. 时间统一为北京时间 (Asia/Shanghai).',
-        ...(cutoff ? [`统计截止: ${cutoff}`] : []),
-        ...new Set(notes.filter(note => typeof note === 'string' && note.trim())),
-    ];
-    paragraph('统计口径', 23, '#cbbbc7');
-    for (const note of footnotes) {
-        paragraph(note, 18, '#b7a8b4');
-        y += 8;
     }
     const height = Math.ceil(y + 40);
     if (height > maxHeight) throw new Error('Year image exceeds maximum height');
@@ -282,10 +268,8 @@ export async function panel_Year(data = {}) {
         if (!Number.isInteger(mode?.mode) || mode.mode < 0 || mode.mode > 3) throw new Error('Invalid Year mode');
         const stories = Array.isArray(mode.selected_stories) ? mode.selected_stories : [];
         if (stories.length > 6) throw new Error('Too many Year stories');
-        if (Array.isArray(mode.notes) && mode.notes.length > 64) throw new Error('Too many Year notes');
         const selected = stories.map(story => {
             if (!story || typeof story !== 'object') throw new Error('Invalid Year story');
-            if (Array.isArray(story.notes) && story.notes.length > 32) throw new Error('Too many Year story notes');
             const ids = Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : [];
             return {...story, evidence_score_ids: ids.length > 2 ? [ids[0], ids.at(-1)] : ids};
         });
