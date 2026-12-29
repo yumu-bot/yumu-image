@@ -1,7 +1,11 @@
 import sharp from "sharp";
 import {PuHuiTi} from "../util/font.js";
+import {exportPNG} from "../util/image.js";
 import {readNetImage, resolveHttpPath} from "../util/util.js";
 
+// Kotlin 的 6 MiB 二进制帧还包含消息 ID 和 JSON 元数据.
+const maxBase64Bytes = 6 * 1024 * 1024 - 1024;
+const maxHeight = 8192;
 const modeNames = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 const colors = {PERSISTENCE: '#f4a9c5', BREAKTHROUGH: '#96d9c4', REGRET: '#e9bd81', TIME: '#b3b1ed', RECORD: '#92c9ea'};
 const metricTypes = {
@@ -108,7 +112,7 @@ async function loadImage(url, width, height, useCache = false) {
             }
             source = Buffer.concat(chunks);
         }
-        const image = await sharp(source, {limitInputPixels: 16777216})
+        const image = await sharp(source, {limitInputPixels: 4 * 1024 * 1024})
             .resize(width, height, {fit: 'cover'}).png().toBuffer();
         return `data:image/png;base64,${image.toString('base64')}`;
     } catch {
@@ -140,7 +144,7 @@ function renderMode(data, mode, avatarImage, scores, covers) {
         facts.push(text(value));
         for (const line of wrap(value, size, width)) {
             y += size * 1.45;
-            if (y > 15900) throw new Error('Year image exceeds maximum height');
+            if (y + 40 > maxHeight) throw new Error('Year image exceeds maximum height');
             parts.push(PuHuiTi.getTextPath(line, x, y, size, 'left baseline', color));
         }
     }
@@ -159,11 +163,31 @@ function renderMode(data, mode, avatarImage, scores, covers) {
     const overviewStart = y;
     y += 18;
     paragraph(overview.map(([key, unit]) => `${Math.round(mode[key]).toLocaleString('en-US')} ${unit}`).join('   /   '), 24);
+    const activity = mode.activity;
+    const counts = activity?.monthly_counts;
+    if (Array.isArray(counts) && counts.length > 0 && counts.length <= 12 && counts.every(n => Number.isInteger(n) && n >= 0)) {
+        const peak = Math.max(1, ...counts);
+        y += 16;
+        paragraph('每月成绩数', 22, '#c4b6c1');
+        y += 152;
+        counts.forEach((count, i) => {
+            const x = 76 + (i + 0.5) * 808 / counts.length;
+            const height = count ? Math.max(2, Math.round(count / peak * 108)) : 0;
+            const color = count === peak ? '#f4a9c5' : '#92c9ea';
+            if (count) parts.push(rect(x - 22, y - height, 44, height, color, 5));
+            parts.push(PuHuiTi.getTextPath(String(count), x, y - height - 8, 17, 'center baseline', color));
+            parts.push(PuHuiTi.getTextPath(`${i + 1}月`, x, y + 25, 18, 'center baseline', '#c4b6c1'));
+        });
+        y += 44;
+        paragraph(`单日最多: ${activity.busiest_day}, ${activity.busiest_day_count} 条成绩`, 22);
+        const range = activity.streak_days > 1 ? ` (${activity.streak_start} 至 ${activity.streak_end})` : '';
+        paragraph(`最长连续活跃: ${activity.streak_days} 天${range}`, 22);
+    }
     y += 28;
     parts.unshift(rect(48, overviewStart, 864, y - overviewStart, '#382e38'));
     y += 24;
     const notes = Array.isArray(mode.notes) ? [...mode.notes] : [];
-    for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
+    for (const story of mode.selected_stories) {
         const top = y;
         const start = parts.length;
         const color = colors[story.category] ?? '#f4a9c5';
@@ -183,7 +207,7 @@ function renderMode(data, mode, avatarImage, scores, covers) {
         }
         if (prominent.length) paragraph(prominent.join(' / '), 32, '#fff');
         paragraph(description, 25);
-        for (const id of Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : []) {
+        for (const id of story.evidence_score_ids) {
             const score = scores.get(String(id));
             if (!score) continue;
             const beatmap = score.beatmap ?? {};
@@ -198,13 +222,15 @@ function renderMode(data, mode, avatarImage, scores, covers) {
             if (bid != null) paragraph(`BID ${text(bid)}`, 20, '#c4b6c1', x, width);
             const name = [beatmap.artist, beatmap.title].filter(value => text(value)).join(' - ');
             const heading = [name, beatmap.version ? `[${text(beatmap.version)}]` : ''].filter(Boolean).join(' ');
-            paragraph(heading, 23, '#fff', x, width);
+            paragraph(PuHuiTi.cutStringTail(heading.replace(/\s+/g, ' '), 23, width * 2 - 24), 23, '#fff', x, width);
             const metadata = [
                 beatmap.creator ? `谱师 ${text(beatmap.creator)}` : '',
                 Number.isFinite(beatmap.star_rating) ? `${beatmap.star_rating.toFixed(2)} 星` : '',
             ].filter(Boolean);
             paragraph(metadata.join(' / '), 18, '#b7a8b4', x, width);
             const values = [];
+            if (score.passed === false) values.push('未通关');
+            else if (score.perfect === true) values.push('FC');
             if (Array.isArray(score.mods)) values.push(`Mods ${score.mods.length ? score.mods.map(text).join(' ') : 'NM'}`);
             if (Number.isFinite(score.pp)) values.push(`${score.pp.toFixed(2)} PP`);
             if (Number.isFinite(score.accuracy)) values.push(`${(score.accuracy * 100).toFixed(2)}% 准确率`);
@@ -244,7 +270,7 @@ function renderMode(data, mode, avatarImage, scores, covers) {
         y += 8;
     }
     const height = Math.ceil(y + 40);
-    if (height > 16000) throw new Error('Year image exceeds maximum height');
+    if (height > maxHeight) throw new Error('Year image exceeds maximum height');
     return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${height}" viewBox="0 0 960 ${height}"><defs><clipPath id="avatar"><rect x="48" y="132" width="112" height="112" rx="24"/></clipPath></defs>${rect(0, 0, 960, height, '#241e24', 0)}${parts.join('')}</svg>`;
 }
 
@@ -252,39 +278,44 @@ export async function panel_Year(data = {}) {
     if (!Array.isArray(data.modes) || data.modes.length === 0) return [];
     if (data.modes.length > 4) throw new Error('Year supports at most 4 modes');
     if (Array.isArray(data.scores) && data.scores.length > 10000) throw new Error('Too many Year scores');
-    for (const mode of data.modes) {
-        if (!mode || typeof mode !== 'object') throw new Error('Invalid Year mode');
-        if (Array.isArray(mode.selected_stories) && mode.selected_stories.length > 32) throw new Error('Too many Year stories');
+    const modes = data.modes.map(mode => {
+        if (!Number.isInteger(mode?.mode) || mode.mode < 0 || mode.mode > 3) throw new Error('Invalid Year mode');
+        const stories = Array.isArray(mode.selected_stories) ? mode.selected_stories : [];
+        if (stories.length > 6) throw new Error('Too many Year stories');
         if (Array.isArray(mode.notes) && mode.notes.length > 64) throw new Error('Too many Year notes');
-        for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
+        const selected = stories.map(story => {
             if (!story || typeof story !== 'object') throw new Error('Invalid Year story');
-            if (Array.isArray(story.evidence_score_ids) && story.evidence_score_ids.length > 16) throw new Error('Too many Year evidence scores');
             if (Array.isArray(story.notes) && story.notes.length > 32) throw new Error('Too many Year story notes');
-        }
-    }
+            const ids = Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : [];
+            return {...story, evidence_score_ids: ids.length > 2 ? [ids[0], ids.at(-1)] : ids};
+        });
+        return {...mode, selected_stories: selected};
+    });
     const scores = new Map();
     for (const score of Array.isArray(data.scores) ? data.scores : []) {
         if (score?.score_id != null) scores.set(String(score.score_id), score);
     }
     const covers = new Map();
-    for (const mode of data.modes) {
-        for (const story of Array.isArray(mode.selected_stories) ? mode.selected_stories : []) {
-            for (const id of Array.isArray(story.evidence_score_ids) ? story.evidence_score_ids : []) {
+    for (const mode of modes) {
+        for (const story of mode.selected_stories) {
+            for (const id of story.evidence_score_ids) {
                 const url = coverUrl(scores.get(String(id)));
                 if (url && !covers.has(url)) covers.set(url, null);
             }
         }
     }
-    const avatarImage = await avatar(data.avatar_url);
+    const avatarImage = avatar(data.avatar_url);
     const urls = [...covers.keys()];
-    for (let offset = 0; offset < urls.length; offset += 4) {
+    const deadline = Date.now() + 4000;
+    for (let offset = 0; offset < urls.length && Date.now() < deadline; offset += 4) {
         await Promise.all(urls.slice(offset, offset + 4).map(async url => {
             covers.set(url, await loadImage(url, 132, 96, true));
         }));
     }
+    const avatarSvg = await avatarImage;
     let svgBytes = 0;
-    return data.modes.map(mode => {
-        const svg = renderMode(data, mode, avatarImage, scores, covers);
+    return modes.map(mode => {
+        const svg = renderMode(data, mode, avatarSvg, scores, covers);
         svgBytes += Buffer.byteLength(svg);
         if (svgBytes > 8 * 1024 * 1024) throw new Error('Year SVG exceeds 8 MB');
         return {mode: mode.mode, svg};
@@ -297,9 +328,9 @@ async function respond(req, res, svgOnly) {
         const images = [];
         let imageBytes = 0;
         for (const panel of panels) {
-            const buffer = svgOnly ? Buffer.from(panel.svg) : await sharp(Buffer.from(panel.svg), {limitInputPixels: 15360000}).png().toBuffer();
+            const buffer = svgOnly ? Buffer.from(panel.svg) : await exportPNG(panel.svg);
             imageBytes += Math.ceil(buffer.length / 3) * 4;
-            if (imageBytes > 15 * 1024 * 1024) throw new Error('Year images exceed 15 MB');
+            if (imageBytes > maxBase64Bytes) throw new Error('Year images exceed WebSocket message limit');
             images.push({mode: panel.mode, mime: svgOnly ? 'image/svg+xml' : 'image/png', base64: buffer.toString('base64')});
         }
         res.json({status: 'ok', images});
