@@ -11,7 +11,7 @@ import {card_A1} from "../card/card_A1.js";
 import {card_C} from "../card/card_C.js";
 import {PanelGenerate} from "../util/panelGenerate.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
-import {PuHuiTi, torus, torusBold} from "../util/font.js";
+import {PuHuiTi, torusBold} from "../util/font.js";
 import {createImageRouter, createSvgRouter} from "../util/image.js";
 import {botStoryCategory, botStoryTitle} from "../util/yearBot.js";
 
@@ -29,6 +29,7 @@ const TITLE_ROW_HEIGHT = 60;
 const TITLE_VALUE_GAP = 40;
 const VALUE_SIZE = 52;
 const VALUE_SMALL_SIZE = 32;
+const VALUE_SUFFIX_SIZE = 24;
 const METRIC_LABEL_SIZE = 24;
 const METRIC_LABEL_VALUE_GAP = 12;
 const DESCRIPTION_SIZE = 24;
@@ -226,6 +227,29 @@ function mainMetric(story = {}) {
     return null;
 }
 
+function accuracyPercent(score) {
+    const raw = Number(score?.legacy_accuracy ?? score?.accuracy ?? 0) || 0;
+    return raw <= 1 ? raw * 100 : raw;
+}
+
+function accuracyGainFromEvidence(story = {}) {
+    const scores = story.evidence ?? [];
+    if (scores.length < 2) return null;
+    const gainPp = accuracyPercent(scores[scores.length - 1]) - accuracyPercent(scores[0]);
+    if (!Number.isFinite(gainPp) || Math.abs(gainPp) < 0.005) return null;
+    return gainPp / 100;
+}
+
+function displayMetric(story = {}) {
+    const metric = mainMetric(story);
+    if (metric?.format !== 'gain') return metric;
+    // accuracyGain 约定为小数比例；若上游传成 0 或数量级小 100 倍，
+    // 会被格式化成 0。此时用两张证据成绩的准确率差兜底。
+    if (Math.abs(metric.value * 100) >= 0.005) return metric;
+    const derived = accuracyGainFromEvidence(story);
+    return derived == null ? metric : {...metric, value: derived};
+}
+
 function cardMetricType(story = {}) {
     const explicit = story.card_metric ?? story.score_metric ?? story.scoreMetric;
     if (['pp', 'accuracy', 'misses', 'combo'].includes(explicit)) return explicit;
@@ -241,9 +265,7 @@ function cardMetricType(story = {}) {
 
 function cardMetricValue(score, metric) {
     if (metric === 'accuracy') {
-        const raw = Number(score.legacy_accuracy ?? score.accuracy ?? 0) || 0;
-        const percent = raw <= 1 ? raw * 100 : raw;
-        const parts = rounds(percent, 2);
+        const parts = rounds(accuracyPercent(score), 2);
         return {value: parts.integer, unit: parts.decimal + '%'};
     }
     if (metric === 'misses') {
@@ -335,15 +357,16 @@ function collectStories(data = {}) {
         }));
     }
 
-    const normalize = story => ({
+    const normalize = (story, source) => ({
         ...story,
         title: botStoryTitle(story),
         category: botStoryCategory(story),
+        source,
     });
 
     return {
-        modeStories: modeStories.map(normalize),
-        botStories: (Array.isArray(data.bot_stories) ? data.bot_stories : []).map(normalize),
+        modeStories: modeStories.map(story => normalize(story, 'mode')),
+        botStories: (Array.isArray(data.bot_stories) ? data.bot_stories : []).map(story => normalize(story, 'bot')),
     };
 }
 
@@ -355,6 +378,7 @@ function botSummaryStory(data = {}) {
         type: summary.type ?? 'BOT_USAGE',
         title: botStoryTitle(summary),
         category: botStoryCategory(summary),
+        source: 'bot',
         evidence_score_ids: summary.evidence_score_ids ?? summary.evidenceScoreIds ?? [],
     };
 }
@@ -389,18 +413,49 @@ function resolveStoryScores(story = {}, scoreMap) {
     return [result[0], result[result.length - 1]];
 }
 
-function renderStory(story, cards, top) {
+// Bot 故事右上角指标后面的小字分母，用于和全 Bot 年度总计对照。
+// 调用类指标统一对照全年调用；其他指标对照 bot_totals 中同名或最接近的字段。
+function metricTotalSuffix(story, metric, botTotals) {
+    if (story.source !== 'bot' || !metric || !botTotals) return null;
+    const key = metric.key;
+    let total;
+    if (['total_calls', 'calls', 'callsInTopSession'].includes(key)) {
+        total = botTotals.total_calls;
+    } else if (key === 'days' || key === 'gapDays') {
+        total = botTotals.active_days;
+    } else if (key === 'services' || key === 'oneTimeServices') {
+        total = botTotals.distinct_services;
+    } else if (key === 'sessions') {
+        total = botTotals.distinct_sessions;
+    } else if (key === 'hour') {
+        total = Array.isArray(botTotals.hourly_counts) && botTotals.hourly_counts.length
+            ? botTotals.hourly_counts.length
+            : 24;
+    } else if (key === 'month') {
+        total = Array.isArray(botTotals.monthly_counts) && botTotals.monthly_counts.length
+            ? botTotals.monthly_counts.length
+            : 12;
+    }
+    if (!Number.isFinite(total) || total <= 0) return null;
+    // 自身就是年度总计（或与总计相同）时不再重复显示。
+    if (Math.abs(total - metric.value) < 0.005) return null;
+    return ` / ${Math.round(total).toLocaleString('en-US')}`;
+}
+
+function renderStory(story, cards, top, botTotals = null) {
     const parts = [];
     const title = text(story.title).replace(/\s+/g, ' ').trim();
-    const primary = mainMetric(story);
+    const primary = displayMetric(story);
     const metricLabel = primary?.label ?? '';
     const metricParts = primary ? formatMetricValue(primary.value, primary.format) : {big: '', small: ''};
-    const metricValue = metricParts.big + metricParts.small;
+    const suffix = metricTotalSuffix(story, primary, botTotals) ?? '';
+    const metricValue = metricParts.big + metricParts.small + suffix;
     const color = CATEGORY_COLORS[story.category] ?? '#f4a9c5';
 
     const bigValueWidth = metricParts.big ? torusBold.getTextWidth(metricParts.big, VALUE_SIZE) : 0;
     const smallValueWidth = metricParts.small ? torusBold.getTextWidth(metricParts.small, VALUE_SMALL_SIZE) : 0;
-    const valueWidth = bigValueWidth + smallValueWidth;
+    const suffixWidth = suffix ? torusBold.getTextWidth(suffix, VALUE_SUFFIX_SIZE) : 0;
+    const valueWidth = bigValueWidth + smallValueWidth + suffixWidth;
     const labelWidth = metricLabel ? PuHuiTi.getTextWidth(metricLabel, METRIC_LABEL_SIZE) : 0;
     const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
     const smallValueX = valueX + bigValueWidth;
@@ -426,6 +481,10 @@ function renderStory(story, cards, top) {
     }
     if (metricParts.small) {
         parts.push(torusBold.getTextPath(metricParts.small, smallValueX, baseline, VALUE_SMALL_SIZE, 'left baseline', '#fff'));
+    }
+    if (suffix) {
+        const suffixX = smallValueX + smallValueWidth;
+        parts.push(torusBold.getTextPath(suffix, suffixX, baseline, VALUE_SUFFIX_SIZE, 'left baseline', '#fff'));
     }
 
     let cursor = top + (hasTitleRow ? TITLE_ROW_HEIGHT : 0);
@@ -456,6 +515,60 @@ function renderStory(story, cards, top) {
     }
 
     return {svg: parts.join(''), bottom: storyBottom};
+}
+
+function renderActivity(activity, top) {
+    const counts = activity?.monthly_counts;
+    if (!Array.isArray(counts) || counts.length === 0 || counts.length > 12
+        || !counts.every(count => Number.isInteger(count) && count >= 0)) return null;
+
+    const parts = [];
+    const titleBaseline = top + 48;
+    parts.push(PuHuiTi.getTextPath('每月成绩数', MARGIN, titleBaseline, TITLE_SIZE, 'left baseline', '#f4a9c5'));
+
+    const lines = [];
+    if (activity.busiest_day) {
+        const count = Math.round(Number(activity.busiest_day_count) || 0).toLocaleString('en-US');
+        lines.push(`单日最多：${activity.busiest_day}，${count} 条成绩。`);
+    }
+    if (Number.isFinite(activity.streak_days)) {
+        const range = activity.streak_days > 1 && activity.streak_start && activity.streak_end
+            ? `（${activity.streak_start} 至 ${activity.streak_end}）`
+            : '';
+        lines.push(`最长连续活跃：${Math.round(activity.streak_days)} 天${range}。`);
+    }
+
+    let cursor = top + TITLE_ROW_HEIGHT;
+    if (lines.length) {
+        cursor += DESCRIPTION_TOP_GAP;
+        for (const line of lines) {
+            cursor += DESCRIPTION_SIZE * 1.45;
+            parts.push(PuHuiTi.getTextPath(line, MARGIN, cursor, DESCRIPTION_SIZE, 'left baseline', '#c4b6c1'));
+        }
+    }
+
+    const cardX = MARGIN;
+    const cardWidth = CONTENT_WIDTH;
+    const innerX = cardX + 40;
+    const innerWidth = cardWidth - 80;
+    const peak = Math.max(1, ...counts);
+    const cardTop = cursor + CARD_TOP_GAP;
+    const chartY = cardTop + 152;
+    const cardBottom = chartY + 56;
+    parts.push(`<rect x="${cardX}" y="${cardTop}" width="${cardWidth}" height="${cardBottom - cardTop}" rx="20" fill="#382e38"/>`);
+
+    counts.forEach((count, index) => {
+        const x = innerX + (index + 0.5) * innerWidth / counts.length;
+        const height = count ? Math.max(2, Math.round(count / peak * 108)) : 0;
+        const color = count === peak ? '#f4a9c5' : '#92c9ea';
+        if (count) {
+            parts.push(`<rect x="${x - 36}" y="${chartY - height}" width="72" height="${height}" rx="8" fill="${color}"/>`);
+        }
+        parts.push(PuHuiTi.getTextPath(String(count), x, chartY - height - 8, 20, 'center baseline', color));
+        parts.push(PuHuiTi.getTextPath(`${index + 1} 月`, x, chartY + 30, 20, 'center baseline', '#c4b6c1'));
+    });
+
+    return {svg: parts.join(''), bottom: cardBottom};
 }
 
 /**
@@ -495,6 +608,7 @@ export async function panel_Z(data = {}) {
     };
     const {modeStories, botStories} = collectStories(data);
     const botStory = botSummaryStory(data);
+    const botTotals = data.bot_totals ?? data.botTotals ?? null;
     const scoreMap = buildScoreMap(data);
     const botSectionIndex = modeStories.length;
     const stories = [
@@ -554,6 +668,12 @@ export async function panel_Z(data = {}) {
 
     const storySvgs = [];
     let cursor = STORY_START_Y;
+    const activity = modeList.find(mode => mode?.activity)?.activity ?? data.activity ?? null;
+    const activitySection = renderActivity(activity, cursor);
+    if (activitySection) {
+        storySvgs.push(activitySection.svg);
+        cursor = activitySection.bottom + STORY_GAP;
+    }
     let previousBottom = null;
     stories.forEach((story, index) => {
         if (index === botSectionIndex && index > 0 && previousBottom != null) {
@@ -563,7 +683,7 @@ export async function panel_Z(data = {}) {
         let cards = storyCards[index];
         let storyTop = cursor;
         if (story.evidence.length === 0) cards = [];
-        const result = renderStory(story, cards, storyTop);
+        const result = renderStory(story, cards, storyTop, botTotals);
         storySvgs.push(result.svg);
         previousBottom = result.bottom;
         cursor = result.bottom + STORY_GAP;
