@@ -86,7 +86,7 @@ const STORY_METRICS = {
         {key: 'estimatedRestartSeconds', label: '估算重开间隔（秒）', format: 'decimal'},
     ],
     COMEBACK: [
-        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     LAST_TRY_BEST: [
         {key: 'attempts', label: '挑战次数（次）', format: 'int'},
@@ -95,7 +95,7 @@ const STORY_METRICS = {
         {key: 'daysAway', label: '回访间隔（天）', format: 'int'},
     ],
     FORMER_LIMIT: [
-        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     PP_STREAK: [
         {key: 'recordCount', label: '连续刷新纪录谱面数（张）', format: 'int'},
@@ -108,7 +108,7 @@ const STORY_METRICS = {
         {key: 'targetPp', label: 'PP 档位', format: 'decimal'},
     ],
     TWO_SELVES: [
-        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     UNBROKEN_RECORD: [
         {key: 'daysUnbroken', label: '纪录保持天数（天）', format: 'int'},
@@ -117,7 +117,7 @@ const STORY_METRICS = {
         {key: 'ppGain', label: 'PP 纪录提升', format: 'decimal'},
     ],
     INVISIBLE_PROGRESS: [
-        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     REPEATED_MISS: [
         {key: 'repetitions', label: '相同 Miss 数', format: 'int'},
@@ -160,9 +160,13 @@ const STORY_METRICS = {
     BOT_USAGE: [
         {key: 'total_calls', label: '全年调用（次）', format: 'int'},
     ],
+    ANNUAL_BEST_SCORES: [
+        {key: 'count', label: '新增最佳成绩（个）', format: 'int'},
+    ],
 };
 
 const STORY_CARD_METRICS = {
+    MOST_PLAYED: 'playcount',
     COMEBACK: 'accuracy',
     FORMER_LIMIT: 'accuracy',
     TWO_SELVES: 'accuracy',
@@ -210,14 +214,13 @@ function formatMetricValue(value, format) {
     }
     if (format === 'gain') {
         const parts = rounds(value * 100, 2);
-        return {big: parts.integer, small: parts.decimal};
+        return {big: parts.integer, small: parts.decimal + '%'};
     }
     if (format === 'clock') {
-        return {
-            big: [Math.floor(value / 3600), Math.floor(value / 60) % 60, Math.floor(value) % 60]
-                .map(part => String(part).padStart(2, '0')).join(':'),
-            small: '',
-        };
+        const hour = String(Math.floor(value / 3600)).padStart(2, '0');
+        const minute = String(Math.floor(value / 60) % 60).padStart(2, '0');
+        const second = String(Math.floor(value) % 60).padStart(2, '0');
+        return {big: `${hour}:${minute}`, small: `:${second}`};
     }
     const parts = rounds(value, 2);
     return {big: parts.integer, small: parts.decimal};
@@ -260,7 +263,7 @@ function displayMetric(story = {}) {
 
 function cardMetricType(story = {}) {
     const explicit = story.card_metric ?? story.score_metric ?? story.scoreMetric;
-    if (['pp', 'accuracy', 'misses', 'combo'].includes(explicit)) return explicit;
+    if (['pp', 'accuracy', 'misses', 'combo', 'playcount'].includes(explicit)) return explicit;
     if (STORY_CARD_METRICS[story.type]) return STORY_CARD_METRICS[story.type];
 
     const primary = mainMetric(story);
@@ -271,7 +274,11 @@ function cardMetricType(story = {}) {
     return 'pp';
 }
 
-function cardMetricValue(score, metric) {
+function cardMetricValue(score, metric, story = {}) {
+    if (metric === 'playcount') {
+        const attempts = Number(story.metrics?.attempts ?? 0) || 0;
+        return {value: String(Math.max(0, Math.round(attempts))), unit: 'PC'};
+    }
     if (metric === 'accuracy') {
         const parts = rounds(accuracyPercent(score), 2);
         return {value: parts.integer, unit: parts.decimal + '%'};
@@ -427,6 +434,15 @@ function bestScoresStory(data = {}) {
     if (!section) return null;
     const scores = Array.isArray(section) ? section : (Array.isArray(section.scores) ? section.scores : []);
     if (scores.length === 0) return null;
+    const source = Array.isArray(section) ? {} : section;
+    const count = [
+        source.count,
+        source.total,
+        source.total_count,
+        source.totalCount,
+        source.actual_count,
+        source.actualCount,
+    ].map(Number).find(value => Number.isFinite(value) && value > 0) ?? scores.length;
     return {
         type: 'ANNUAL_BEST_SCORES',
         title: text(section.title).trim() || BEST_SECTION_TITLE,
@@ -435,6 +451,7 @@ function bestScoresStory(data = {}) {
         source: 'mode',
         fixedEvidence: true,
         evidence: scores.slice(0, MAX_BEST_SCORES),
+        metrics: {count},
     };
 }
 
@@ -471,6 +488,8 @@ function resolveStoryScores(story = {}, scoreMap) {
 // Bot 故事右上角指标后面的小字分母，用于和全 Bot 年度总计对照。
 // 「最常用的 Bot 功能」对照所有玩家中单个功能调用次数的最高值，
 // 「最活跃的 Bot 使用日」对照所有玩家中单日调用次数的最高值，
+// 「深夜还在使用 Bot」对照所有玩家中深夜调用次数的最高值，
+// 「最常使用的群聊/单聊」对照所有玩家中单个群聊/单聊调用次数的最高值，
 // 其余调用类指标对照全年调用；其他指标对照 bot_totals 中同名或最接近的字段。
 function metricTotalSuffix(story, metric, botTotals) {
     if (story.source !== 'bot' || !metric || !botTotals) return null;
@@ -481,6 +500,10 @@ function metricTotalSuffix(story, metric, botTotals) {
             total = botTotals.max_service_calls ?? botTotals.maxServiceCalls;
         } else if (story.type === 'BUSIEST_BOT_DAY') {
             total = botTotals.max_daily_calls ?? botTotals.maxDailyCalls;
+        } else if (story.type === 'BOT_NIGHT_OWL') {
+            total = botTotals.max_night_calls ?? botTotals.maxNightCalls;
+        } else if (story.type === 'BOT_SESSION_COMPANION') {
+            total = botTotals.max_session_calls ?? botTotals.maxSessionCalls;
         } else {
             total = botTotals.total_calls;
         }
@@ -591,6 +614,23 @@ function dailyNumber(value) {
     return Number.isFinite(number) && number > 0 ? number : null;
 }
 
+function carryForwardDailyValues(values) {
+    const result = new Array(values.length).fill(null);
+    let previous = null;
+    for (let index = 0; index < values.length; index++) {
+        const value = dailyNumber(values[index]);
+        if (value != null) {
+            previous = value;
+            result[index] = value;
+        } else if (previous != null) {
+            // 中间或末尾的 0/null 沿用前一个有效值，避免断线或掉到 0。
+            result[index] = previous;
+        }
+        // 开头没有前值可用时保持 null（忽略该点）。
+    }
+    return result;
+}
+
 function buildDailyDays(daily, year) {
     if (!Array.isArray(daily) || daily.length === 0) return null;
     const byDate = new Map();
@@ -658,6 +698,28 @@ function formatRankPercent(value) {
     return fixed.replace(/0+$/, '').replace(/\.$/, '');
 }
 
+function maxDailyPpIncrease(series) {
+    let max = null;
+    let hasData = false;
+    for (const item of series) {
+        const values = carryForwardDailyValues(item.days.map(day => day.pp));
+        if (values.some(value => value != null)) hasData = true;
+        for (let index = 1; index < values.length; index++) {
+            const previous = values[index - 1];
+            const current = values[index];
+            if (previous == null || current == null) continue;
+            const increase = current - previous;
+            if (increase > 0 && (max == null || increase > max)) max = increase;
+        }
+    }
+    if (!hasData) return null;
+    return max ?? 0;
+}
+
+function formatDailyPpGain(value) {
+    return (Math.round(value * 100) / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
+}
+
 function dailyRankSummaryLines(series) {
     return series.map(item => {
         let latest = null;
@@ -689,25 +751,25 @@ function dailySectionsFor(series) {
             title: '每日 PP',
             kind: 'pp',
             value: day => day.pp,
-            lines: ['按日记录账户 PP 变化，缺失数据不绘制，折线在该日断开。'],
+            lines: ['按日记录账户 PP 变化，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日游玩次数',
             kind: 'count',
             value: day => day.play_count,
-            lines: ['按日记录游玩次数，缺失数据不绘制，折线在该日断开。'],
+            lines: ['按日记录游玩次数，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日游玩时长',
             kind: 'hours',
             value: day => day.play_time / 3600,
-            lines: ['按日记录游玩时长，单位为小时，缺失数据不绘制，折线在该日断开。'],
+            lines: ['按日记录游玩时长，单位为小时，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日排名',
             kind: 'rank',
             value: day => day.global_rank,
-            lines: ['全球排名曲线，数值越小排名越高；缺失数据不绘制，折线在该日断开。', ...dailyRankSummaryLines(series)],
+            lines: ['全球排名曲线，数值越小排名越高；数据缺失时沿用前一日数值，开头缺失不绘制。', ...dailyRankSummaryLines(series)],
         },
     ];
 }
@@ -766,6 +828,19 @@ function renderDailySection(section, series, top) {
 
     const parts = [];
     parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
+    if (section.kind === 'pp') {
+        const maxIncrease = maxDailyPpIncrease(series);
+        if (maxIncrease != null) {
+            const label = '最多增量：';
+            const value = formatDailyPpGain(maxIncrease);
+            const valueWidth = torusBold.getTextWidth(value, VALUE_SIZE);
+            const labelWidth = PuHuiTi.getTextWidth(label, METRIC_LABEL_SIZE);
+            const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
+            const labelX = valueX - METRIC_LABEL_VALUE_GAP - labelWidth;
+            parts.push(PuHuiTi.getTextPath(label, labelX, top + 48, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
+            parts.push(torusBold.getTextPath(value, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
+        }
+    }
 
     let cursor = top + TITLE_ROW_HEIGHT;
     if (section.lines.length) {
@@ -800,7 +875,7 @@ function renderDailySection(section, series, top) {
     const chartTop = chartBottom - DAILY_CHART_HEIGHT;
     const metrics = series.map(item => ({
         ...item,
-        values: item.days.map(day => dailyNumber(section.value(day))),
+        values: carryForwardDailyValues(item.days.map(day => section.value(day))),
     }));
     const allValues = metrics.flatMap(item => item.values).filter(value => Number.isFinite(value));
     const isRank = section.kind === 'rank';
@@ -990,7 +1065,7 @@ export async function panel_Z(data = {}) {
     const flatCards = [];
     stories.forEach((story, storyIndex) => {
         story.evidence.forEach((score, evidenceIndex) => {
-            flatCards.push({storyIndex, evidenceIndex, score, metric: cardMetricType(story)});
+            flatCards.push({storyIndex, evidenceIndex, score, metric: cardMetricType(story), story});
         });
     });
 
@@ -999,9 +1074,9 @@ export async function panel_Z(data = {}) {
         const list = images.get(`list@2x_${setId}`) ?? null;
         const cover = images.get(`cover_${setId}`) ?? null;
         const param = await PanelGenerate.score2CardC(item.score, item.evidenceIndex + 1, list, cover);
-        const metric = cardMetricValue(item.score, item.metric);
-        param.index_b = metric.value;
-        param.index_m = metric.unit;
+        const metric = cardMetricValue(item.score, item.metric, item.story);
+        param.index_b = metric.value.replace(/\s+/g, '');
+        param.index_m = metric.unit.replace(/\s+/g, '');
         if (item.metric !== 'pp') param.index_l = '';
         return card_C(param);
     }));
