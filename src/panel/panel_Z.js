@@ -806,11 +806,9 @@ function renderDailyLine(values, lineMax, lineMin, chartX, chartBottom, chartWid
         }
         const commands = [`M ${xAt(points[0].index)} ${yAt(points[0].value)}`];
         for (let i = 1; i < points.length; i++) {
-            const previous = points[i - 1];
             const point = points[i];
-            const controlX = xAt(previous.index) + (xAt(point.index) - xAt(previous.index)) * 0.4;
-            const controlY = yAt(previous.value) + (yAt(point.value) - yAt(previous.value)) * 0.4;
-            commands.push(`S ${controlX} ${controlY} ${xAt(point.index)} ${yAt(point.value)}`);
+            // 与 panel_Chart 一致使用直线段连接采样点，避免平滑曲线在大数据量/尖峰处过冲。
+            commands.push(`L ${xAt(point.index)} ${yAt(point.value)}`);
         }
         const path = commands.join(' ');
         parts.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
