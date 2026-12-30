@@ -10,6 +10,7 @@ import {
 import {card_A1} from "../card/card_A1.js";
 import {card_C} from "../card/card_C.js";
 import {PanelGenerate} from "../util/panelGenerate.js";
+import {PanelDraw} from "../util/panelDraw.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
 import {PuHuiTi, torusBold} from "../util/font.js";
 import {createImageRouter, createSvgRouter} from "../util/image.js";
@@ -45,7 +46,14 @@ const MAX_HEIGHT = 8192;
 const MAX_SCORES = 10000;
 const MAX_STORIES = 6;
 const MAX_EVIDENCE_SCORES = 2;
+const MAX_BEST_SCORES = 20;
+const BEST_SECTION_TITLE = '今年新增最佳成绩';
 const MAX_SVG_BYTES = 8 * 1024 * 1024;
+const MODE_NAMES = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
+const MODE_COLORS = ['#f4a9c5', '#92c9ea', '#96d9c4', '#e9bd81'];
+const DAILY_CARD_HEIGHT = 300;
+const DAILY_CHART_HEIGHT = 160;
+const DAILY_CHART_BOTTOM = 250;
 
 const CATEGORY_COLORS = {
     PERSISTENCE: '#f4a9c5',
@@ -71,9 +79,6 @@ const STORY_METRICS = {
         {key: 'pp', label: '谱面 PP', format: 'decimal'},
         {key: 'accuracy', label: '准确率', format: 'accuracy'},
         {key: 'misses', label: 'Miss 数', format: 'int'},
-    ],
-    BEST_PP_DAY: [
-        {key: 'unweightedRecordPpGain', label: '单日未加权 PP 提升', format: 'decimal'},
     ],
     CLOCK_OUT: [
         {key: 'recordPpGain', label: '同图同 Mod PP 提升', format: 'decimal'},
@@ -142,8 +147,8 @@ const STORY_METRICS = {
         {key: 'oneTimeServices', label: '只使用一次（种）', format: 'int'},
     ],
     BOT_SESSION_COMPANION: [
-        {key: 'sessions', label: '使用会话（个）', format: 'int'},
-        {key: 'callsInTopSession', label: '最活跃会话调用（次）', format: 'int'},
+        {key: 'callsInTopSession', label: '最活跃群聊/单聊调用（次）', format: 'int'},
+        {key: 'sessions', label: '使用群聊/单聊（个）', format: 'int'},
     ],
     BOT_RETURN_AFTER_GAP: [
         {key: 'gapDays', label: '停用间隔（天）', format: 'int'},
@@ -171,6 +176,10 @@ const normalizedScores = new WeakMap();
 
 function text(value) {
     return value == null ? '' : String(value);
+}
+
+function sessionWording(value) {
+    return text(value).replaceAll('会话', '群聊/单聊');
 }
 
 function wrapText(value, size, width) {
@@ -357,17 +366,44 @@ function collectStories(data = {}) {
         }));
     }
 
-    const normalize = (story, source) => ({
-        ...story,
-        title: botStoryTitle(story),
-        category: botStoryCategory(story),
-        source,
-    });
+    const normalize = (story, source) => {
+        const bot = source === 'bot';
+        const normalized = {
+            ...story,
+            title: bot ? sessionWording(botStoryTitle(story)) : botStoryTitle(story),
+            category: botStoryCategory(story),
+            source,
+        };
+        if (bot && typeof story.description === 'string') {
+            normalized.description = sessionWording(story.description);
+        }
+        if (story.type === 'BOT_SESSION_COMPANION' && Number.isFinite(story.metrics?.sessions)) {
+            normalized.description = `总计群聊/单聊：${Math.round(story.metrics.sessions)} 个。`;
+        }
+        return normalized;
+    };
 
     return {
         modeStories: modeStories.map(story => normalize(story, 'mode')),
         botStories: (Array.isArray(data.bot_stories) ? data.bot_stories : []).map(story => normalize(story, 'bot')),
     };
+}
+
+function removeRepeatedBotSummaryLines(summary, botStories, dropLine = null) {
+    if (!summary || typeof summary.description !== 'string') return summary;
+    const clean = line => text(line).trim().replace(/[。；;，,\s]+$/u, '');
+    const repeated = botStories.flatMap(story => typeof story?.description === 'string'
+        ? story.description.split(/\r?\n/).map(clean).filter(Boolean)
+        : []);
+    if (!repeated.length) return summary;
+    const lines = summary.description.split(/\r?\n/);
+    const kept = lines.filter(line => {
+        if (dropLine?.(line)) return false;
+        const value = clean(line);
+        return !value || !repeated.some(other => other.includes(value));
+    });
+    if (kept.length === lines.length) return summary;
+    return {...summary, description: kept.join('\n')};
 }
 
 function botSummaryStory(data = {}) {
@@ -376,10 +412,30 @@ function botSummaryStory(data = {}) {
     return {
         ...summary,
         type: summary.type ?? 'BOT_USAGE',
-        title: botStoryTitle(summary),
+        title: sessionWording(botStoryTitle(summary)),
         category: botStoryCategory(summary),
         source: 'bot',
+        description: typeof summary.description === 'string'
+            ? sessionWording(summary.description)
+            : summary.description,
         evidence_score_ids: summary.evidence_score_ids ?? summary.evidenceScoreIds ?? [],
+    };
+}
+
+// 年度总结「今年新增最佳成绩」章节: 上游传入目标年内的个人最佳 (最多 20 条).
+function bestScoresStory(data = {}) {
+    const section = data.best_scores ?? data.bestScores;
+    if (!section) return null;
+    const scores = Array.isArray(section) ? section : (Array.isArray(section.scores) ? section.scores : []);
+    if (scores.length === 0) return null;
+    return {
+        type: 'ANNUAL_BEST_SCORES',
+        title: text(section.title).trim() || BEST_SECTION_TITLE,
+        description: text(section.description).trim(),
+        category: 'BREAKTHROUGH',
+        source: 'mode',
+        fixedEvidence: true,
+        evidence: scores.slice(0, MAX_BEST_SCORES),
     };
 }
 
@@ -414,13 +470,21 @@ function resolveStoryScores(story = {}, scoreMap) {
 }
 
 // Bot 故事右上角指标后面的小字分母，用于和全 Bot 年度总计对照。
-// 调用类指标统一对照全年调用；其他指标对照 bot_totals 中同名或最接近的字段。
+// 「最常用的 Bot 功能」对照所有玩家中单个功能调用次数的最高值，
+// 「最活跃的 Bot 使用日」对照所有玩家中单日调用次数的最高值，
+// 其余调用类指标对照全年调用；其他指标对照 bot_totals 中同名或最接近的字段。
 function metricTotalSuffix(story, metric, botTotals) {
     if (story.source !== 'bot' || !metric || !botTotals) return null;
     const key = metric.key;
     let total;
     if (['total_calls', 'calls', 'callsInTopSession'].includes(key)) {
-        total = botTotals.total_calls;
+        if (story.type === 'MOST_USED_SERVICE') {
+            total = botTotals.max_service_calls ?? botTotals.maxServiceCalls;
+        } else if (story.type === 'BUSIEST_BOT_DAY') {
+            total = botTotals.max_daily_calls ?? botTotals.maxDailyCalls;
+        } else {
+            total = botTotals.total_calls;
+        }
     } else if (key === 'days' || key === 'gapDays') {
         total = botTotals.active_days;
     } else if (key === 'services' || key === 'oneTimeServices') {
@@ -517,26 +581,228 @@ function renderStory(story, cards, top, botTotals = null) {
     return {svg: parts.join(''), bottom: storyBottom};
 }
 
-function renderActivity(activity, top) {
-    const counts = activity?.monthly_counts;
-    if (!Array.isArray(counts) || counts.length === 0 || counts.length > 12
-        || !counts.every(count => Number.isInteger(count) && count >= 0)) return null;
+function validMonthlyCounts(counts) {
+    return Array.isArray(counts) && counts.length > 0 && counts.length <= 12
+        && counts.every(count => Number.isInteger(count) && count >= 0);
+}
+
+function numberOrZero(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+}
+
+function buildDailyDays(daily, year) {
+    if (!Array.isArray(daily) || daily.length === 0) return null;
+    const byDate = new Map();
+    for (const item of daily) {
+        if (!item || typeof item !== 'object') continue;
+        const date = text(item.date).slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+        byDate.set(date, item);
+    }
+    if (byDate.size === 0) return null;
+
+    const parsedYear = Number.isInteger(year) ? year : Number([...byDate.keys()][0].slice(0, 4));
+    if (!Number.isInteger(parsedYear)) return null;
+
+    const days = [];
+    const monthStarts = [];
+    for (let month = 0; month < 12; month++) {
+        const daysInMonth = new Date(Date.UTC(parsedYear, month + 1, 0)).getUTCDate();
+        monthStarts.push(days.length);
+        for (let day = 1; day <= daysInMonth; day++) {
+            const date = `${parsedYear}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const item = byDate.get(date);
+            days.push({
+                date,
+                pp: numberOrZero(item?.pp),
+                play_count: numberOrZero(item?.play_count),
+                play_time: numberOrZero(item?.play_time),
+                global_rank: numberOrZero(item?.global_rank),
+                country_rank: numberOrZero(item?.country_rank),
+                global_rank_percent: numberOrZero(item?.global_rank_percent),
+            });
+        }
+    }
+    return {days, monthStarts};
+}
+
+function collectDailySeries(modeList, year) {
+    const series = [];
+    modeList.forEach((mode, index) => {
+        const built = buildDailyDays(mode?.daily, year);
+        if (!built) return;
+        series.push({
+            mode: mode.mode,
+            name: MODE_NAMES[mode.mode] ?? `模式 ${mode.mode}`,
+            color: MODE_COLORS[index % MODE_COLORS.length],
+            days: built.days,
+            monthStarts: built.monthStarts,
+        });
+    });
+    return series;
+}
+
+function formatDailyAxisValue(value, kind) {
+    if (!Number.isFinite(value)) return '0';
+    if (kind === 'rank') return `#${Math.round(value).toLocaleString('en-US')}`;
+    if (kind === 'count') return Math.round(value).toLocaleString('en-US');
+    if (Math.abs(value) >= 1000) return Math.round(value).toLocaleString('en-US');
+    if (Math.abs(value) >= 100) return value.toFixed(1).replace(/\.0$/, '');
+    return value.toFixed(2).replace(/\.?0+$/, '') || '0';
+}
+
+function formatRankPercent(value) {
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const fixed = value >= 1 ? value.toFixed(2) : value.toFixed(4);
+    return fixed.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function dailyRankSummaryLines(series) {
+    return series.map(item => {
+        let latest = null;
+        for (let index = item.days.length - 1; index >= 0; index--) {
+            const day = item.days[index];
+            if (day.global_rank > 0 || day.country_rank > 0 || day.global_rank_percent > 0) {
+                latest = day;
+                break;
+            }
+        }
+        if (!latest) return `${item.name}：暂无排名数据。`;
+        const values = [];
+        if (latest.global_rank > 0) {
+            values.push(`全球 #${Math.round(latest.global_rank).toLocaleString('en-US')}`);
+        }
+        if (latest.country_rank > 0) {
+            values.push(`国家 #${Math.round(latest.country_rank).toLocaleString('en-US')}`);
+        }
+        const percent = formatRankPercent(latest.global_rank_percent);
+        if (percent) values.push(`前 ${percent}%`);
+        return `${item.name} 最新排名：${values.join('，')}。`;
+    });
+}
+
+function dailySectionsFor(series) {
+    if (series.length === 0) return [];
+    return [
+        {
+            title: '每日 PP',
+            kind: 'pp',
+            value: day => day.pp,
+            lines: ['按日记录账户 PP 变化，缺失数据按 0 显示。'],
+        },
+        {
+            title: '每日游玩次数',
+            kind: 'count',
+            value: day => day.play_count,
+            lines: ['按日记录游玩次数，缺失数据按 0 显示。'],
+        },
+        {
+            title: '每日游玩时长',
+            kind: 'hours',
+            value: day => day.play_time / 3600,
+            lines: ['按日记录游玩时长，单位为小时，缺失数据按 0 显示。'],
+        },
+        {
+            title: '每日排名',
+            kind: 'rank',
+            value: day => day.global_rank,
+            lines: ['全球排名曲线，数值越小排名越高；缺失数据按 0 显示。', ...dailyRankSummaryLines(series)],
+        },
+    ];
+}
+
+function dividerLine(y) {
+    return `<rect x="${MARGIN}" y="${y}" width="${CONTENT_WIDTH}" height="2" fill="#fff" opacity="0.2"/>`;
+}
+
+function renderDailySection(section, series, top) {
+    if (series.length === 0) return null;
 
     const parts = [];
-    const titleBaseline = top + 48;
-    parts.push(PuHuiTi.getTextPath('每月成绩数', MARGIN, titleBaseline, TITLE_SIZE, 'left baseline', '#f4a9c5'));
+    parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
 
-    const lines = [];
-    if (activity.busiest_day) {
-        const count = Math.round(Number(activity.busiest_day_count) || 0).toLocaleString('en-US');
-        lines.push(`单日最多：${activity.busiest_day}，${count} 条成绩。`);
+    let cursor = top + TITLE_ROW_HEIGHT;
+    if (section.lines.length) {
+        cursor += DESCRIPTION_TOP_GAP;
+        for (const line of section.lines) {
+            for (const wrapped of wrapText(line, DESCRIPTION_SIZE, CONTENT_WIDTH)) {
+                cursor += DESCRIPTION_SIZE * 1.45;
+                parts.push(PuHuiTi.getTextPath(wrapped, MARGIN, cursor, DESCRIPTION_SIZE, 'left baseline', '#c4b6c1'));
+            }
+        }
     }
-    if (Number.isFinite(activity.streak_days)) {
-        const range = activity.streak_days > 1 && activity.streak_start && activity.streak_end
-            ? `（${activity.streak_start} 至 ${activity.streak_end}）`
-            : '';
-        lines.push(`最长连续活跃：${Math.round(activity.streak_days)} 天${range}。`);
+
+    const cardX = MARGIN;
+    const cardWidth = CONTENT_WIDTH;
+    const cardTop = cursor + CARD_TOP_GAP;
+    const cardBottom = cardTop + DAILY_CARD_HEIGHT;
+    const innerX = cardX + 40;
+    const innerWidth = cardWidth - 80;
+    parts.push(`<rect x="${cardX}" y="${cardTop}" width="${cardWidth}" height="${DAILY_CARD_HEIGHT}" rx="20" fill="#382e38"/>`);
+
+    let legendX = innerX;
+    const legendY = cardTop + 40;
+    for (const item of series) {
+        parts.push(`<rect x="${legendX}" y="${legendY - 6}" width="28" height="6" rx="3" fill="${item.color}"/>`);
+        parts.push(PuHuiTi.getTextPath(item.name, legendX + 38, legendY, 22, 'left baseline', '#c4b6c1'));
+        legendX += 38 + PuHuiTi.getTextWidth(item.name, 22) + 32;
     }
+
+    const chartX = innerX + 84;
+    const chartWidth = innerWidth - 100;
+    const chartBottom = cardTop + DAILY_CHART_BOTTOM;
+    const chartTop = chartBottom - DAILY_CHART_HEIGHT;
+    const metrics = series.map(item => ({
+        ...item,
+        values: item.days.map(day => numberOrZero(section.value(day))),
+    }));
+    const allValues = metrics.flatMap(item => item.values);
+    const isRank = section.kind === 'rank';
+
+    let lineMax;
+    let lineMin;
+    if (isRank) {
+        const positive = allValues.filter(value => value > 0);
+        lineMax = positive.length ? Math.min(...positive) : 0;
+        lineMin = positive.length ? Math.max(...positive) : 0;
+        if (lineMax === lineMin && lineMax > 0) lineMin = lineMax + Math.max(1, lineMax * 0.05);
+    } else {
+        lineMax = Math.max(0, ...allValues);
+        lineMin = lineMax > 0 ? Number.MIN_VALUE : 0;
+    }
+
+    const axisValues = isRank
+        ? (lineMax > 0 ? [lineMax, (lineMax + lineMin) / 2, lineMin] : [0, 0, 0])
+        : [lineMax, lineMax / 2, 0];
+    for (let i = 0; i < 3; i++) {
+        const y = chartTop + DAILY_CHART_HEIGHT * i / 2;
+        parts.push(`<line x1="${chartX}" y1="${y}" x2="${chartX + chartWidth}" y2="${y}" stroke="#fff" stroke-opacity="0.08" stroke-width="1" stroke-dasharray="6 8"/>`);
+        parts.push(PuHuiTi.getTextPath(formatDailyAxisValue(axisValues[i], section.kind), chartX - 12, y + 6, 18, 'right baseline', '#b7a8b4'));
+    }
+
+    const pointCount = metrics[0].days.length;
+    metrics[0].monthStarts.forEach((index, month) => {
+        const x = chartX + (pointCount > 1 ? index / (pointCount - 1) * chartWidth : 0);
+        parts.push(`<line x1="${x}" y1="${chartTop}" x2="${x}" y2="${chartBottom}" stroke="#fff" stroke-opacity="0.05" stroke-width="1"/>`);
+        parts.push(PuHuiTi.getTextPath(`${month + 1} 月`, x, chartBottom + 28, 18, 'center baseline', '#c4b6c1'));
+    });
+
+    metrics.forEach(item => {
+        parts.push(PanelDraw.LineChart(
+            item.values, lineMax, lineMin, chartX, chartBottom, chartWidth, DAILY_CHART_HEIGHT,
+            item.color, 1, metrics.length === 1 ? 0.12 : 0, 3, isRank,
+        ));
+    });
+
+    return {svg: parts.join(''), bottom: cardBottom};
+}
+
+function renderMonthlyChart(title, counts, lines, top) {
+    if (!validMonthlyCounts(counts)) return null;
+
+    const parts = [];
+    parts.push(PuHuiTi.getTextPath(title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
 
     let cursor = top + TITLE_ROW_HEIGHT;
     if (lines.length) {
@@ -571,6 +837,21 @@ function renderActivity(activity, top) {
     return {svg: parts.join(''), bottom: cardBottom};
 }
 
+function renderActivity(activity, top) {
+    const lines = [];
+    if (activity?.busiest_day) {
+        const count = Math.round(Number(activity.busiest_day_count) || 0).toLocaleString('en-US');
+        lines.push(`单日最多：${activity.busiest_day}，${count} 条成绩。`);
+    }
+    if (Number.isFinite(activity?.streak_days)) {
+        const range = activity.streak_days > 1 && activity.streak_start && activity.streak_end
+            ? `（${activity.streak_start} 至 ${activity.streak_end}）`
+            : '';
+        lines.push(`最长连续活跃：${Math.round(activity.streak_days)} 天${range}。`);
+    }
+    return renderMonthlyChart('每月成绩数', activity?.monthly_counts, lines, top);
+}
+
 /**
  * 年度总结故事面板
  * @param data
@@ -593,6 +874,13 @@ export async function panel_Z(data = {}) {
     if (Array.isArray(data.bot_stories) && data.bot_stories.length > MAX_STORIES) {
         throw new Error('Too many Year bot stories');
     }
+    const bestSectionData = data.best_scores ?? data.bestScores;
+    if (bestSectionData) {
+        const bestScores = Array.isArray(bestSectionData) ? bestSectionData : bestSectionData.scores;
+        if (Array.isArray(bestScores) && bestScores.length > MAX_BEST_SCORES) {
+            throw new Error('Too many Year best scores');
+        }
+    }
 
     let svg = readTemplate('template/Panel_A4.svg');
 
@@ -607,17 +895,28 @@ export async function panel_Z(data = {}) {
         avatar_url: data.avatar_url,
     };
     const {modeStories, botStories} = collectStories(data);
-    const botStory = botSummaryStory(data);
+    const bestStory = bestScoresStory(data);
+    const botUsage = data.bot ?? data.bot_usage ?? data.botUsage ?? null;
+    const botMonthlyCounts = botUsage?.monthly_counts;
+    const hasBotMonthlyChart = validMonthlyCounts(botMonthlyCounts);
+    const botStory = removeRepeatedBotSummaryLines(
+        botSummaryStory(data),
+        botStories,
+        hasBotMonthlyChart ? line => line.trim().startsWith('月度分布：') : null,
+    );
     const botTotals = data.bot_totals ?? data.botTotals ?? null;
     const scoreMap = buildScoreMap(data);
-    const botSectionIndex = modeStories.length;
+    const botSectionIndex = modeStories.length + (bestStory ? 1 : 0);
     const stories = [
         ...modeStories,
+        ...(bestStory ? [bestStory] : []),
         ...(botStory ? [botStory] : []),
         ...botStories,
     ].map(story => ({
         ...story,
-        evidence: resolveStoryScores(story, scoreMap).map(normalizeScore),
+        evidence: story.fixedEvidence
+            ? (story.evidence ?? []).map(normalizeScore)
+            : resolveStoryScores(story, scoreMap).map(normalizeScore),
     }));
 
     const uniqueScores = [...new Set(stories.flatMap(story => story.evidence))];
@@ -675,11 +974,45 @@ export async function panel_Z(data = {}) {
         cursor = activitySection.bottom + STORY_GAP;
     }
     let previousBottom = null;
+    let botChartRendered = false;
+    const parsedYear = Number(data.year);
+    const dailySeries = collectDailySeries(
+        modeList,
+        Number.isInteger(parsedYear) && parsedYear > 0 ? parsedYear : null,
+    );
+    const dailySections = dailySectionsFor(dailySeries);
+    let dailyRendered = false;
+    const renderDailySectionBlock = () => {
+        if (dailyRendered || dailySections.length === 0) return;
+        dailyRendered = true;
+        for (const section of dailySections) {
+            if (previousBottom != null) {
+                storySvgs.push(dividerLine(previousBottom + 39));
+                cursor = previousBottom + 80;
+            }
+            const result = renderDailySection(section, dailySeries, cursor);
+            if (!result) continue;
+            storySvgs.push(result.svg);
+            previousBottom = result.bottom;
+            cursor = result.bottom + STORY_GAP;
+        }
+    };
+    const renderBotMonthlyChart = () => {
+        if (!hasBotMonthlyChart || botChartRendered) return;
+        const section = renderMonthlyChart('每月调用数', botMonthlyCounts, [], cursor);
+        if (!section) return;
+        storySvgs.push(section.svg);
+        previousBottom = section.bottom;
+        cursor = section.bottom + STORY_GAP;
+        botChartRendered = true;
+    };
     stories.forEach((story, index) => {
+        if (index === botSectionIndex) renderDailySectionBlock();
         if (index === botSectionIndex && index > 0 && previousBottom != null) {
-            storySvgs.push(`<rect x="${MARGIN}" y="${previousBottom + 39}" width="${CONTENT_WIDTH}" height="2" fill="#fff" opacity="0.2"/>`);
+            storySvgs.push(dividerLine(previousBottom + 39));
             cursor = previousBottom + 80;
         }
+        if (!botStory && index === botSectionIndex) renderBotMonthlyChart();
         let cards = storyCards[index];
         let storyTop = cursor;
         if (story.evidence.length === 0) cards = [];
@@ -687,7 +1020,10 @@ export async function panel_Z(data = {}) {
         storySvgs.push(result.svg);
         previousBottom = result.bottom;
         cursor = result.bottom + STORY_GAP;
+        if (botStory && index === botSectionIndex) renderBotMonthlyChart();
     });
+    renderBotMonthlyChart();
+    renderDailySectionBlock();
 
     const panelHeight = Math.max(330, Math.ceil(cursor));
     if (panelHeight > MAX_HEIGHT) throw new Error('Year image exceeds maximum height');

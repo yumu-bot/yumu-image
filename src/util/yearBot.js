@@ -6,7 +6,7 @@ const BOT_STORY_META = {
     BOT_PEAK_HOUR: {title: '最常用的使用时段', category: 'TIME'},
     BOT_NIGHT_OWL: {title: '深夜还在使用 Bot', category: 'TIME'},
     BOT_SERVICE_EXPLORER: {title: '使用过的 Bot 功能数', category: 'BREAKTHROUGH'},
-    BOT_SESSION_COMPANION: {title: '最常使用的会话', category: 'PERSISTENCE'},
+    BOT_SESSION_COMPANION: {title: '最常使用的群聊/单聊', category: 'PERSISTENCE'},
     BOT_RETURN_AFTER_GAP: {title: '长时间停用后的回归', category: 'PERSISTENCE'},
     BOT_MONTHLY_CHAMPION: {title: '最活跃的 Bot 使用月份', category: 'RECORD'},
 };
