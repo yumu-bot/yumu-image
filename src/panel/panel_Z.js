@@ -40,6 +40,11 @@ const CARD_HEIGHT = 110;
 const CARD_GAP_X = 40;
 const CARD_GAP_Y = 40;
 const CARD_PER_ROW = 2;
+const MAX_HEIGHT = 8192;
+const MAX_SCORES = 10000;
+const MAX_STORIES = 6;
+const MAX_EVIDENCE_SCORES = 2;
+const MAX_SVG_BYTES = 8 * 1024 * 1024;
 
 const CATEGORY_COLORS = {
     PERSISTENCE: '#f4a9c5',
@@ -316,29 +321,30 @@ function normalizeScore(score = {}) {
 }
 
 function collectStories(data = {}) {
-    const stories = [];
+    const modeStories = [];
     if (Array.isArray(data.stories)) {
-        stories.push(...data.stories);
+        modeStories.push(...data.stories);
     } else if (Array.isArray(data.selected_stories)) {
-        stories.push(...data.selected_stories);
+        modeStories.push(...data.selected_stories);
     } else {
         const modes = Array.isArray(data.modes) ? data.modes : (data.mode && typeof data.mode === 'object' ? [data.mode] : []);
-        stories.push(...modes.flatMap(mode => {
+        modeStories.push(...modes.flatMap(mode => {
             if (Array.isArray(mode?.selected_stories)) return mode.selected_stories;
             if (Array.isArray(mode?.stories)) return mode.stories;
             return [];
         }));
     }
 
-    if (Array.isArray(data.bot_stories)) {
-        stories.push(...data.bot_stories);
-    }
-
-    return stories.map(story => ({
+    const normalize = story => ({
         ...story,
         title: botStoryTitle(story),
         category: botStoryCategory(story),
-    }));
+    });
+
+    return {
+        modeStories: modeStories.map(normalize),
+        botStories: (Array.isArray(data.bot_stories) ? data.bot_stories : []).map(normalize),
+    };
 }
 
 function botSummaryStory(data = {}) {
@@ -379,7 +385,8 @@ function resolveStoryScores(story = {}, scoreMap) {
     for (const id of story.evidence_score_ids ?? story.evidenceScoreIds ?? story.score_ids ?? []) {
         add(scoreMap.get(String(id)));
     }
-    return result;
+    if (result.length <= MAX_EVIDENCE_SCORES) return result;
+    return [result[0], result[result.length - 1]];
 }
 
 function renderStory(story, cards, top) {
@@ -457,6 +464,23 @@ function renderStory(story, cards, top) {
  * @return {Promise<string>}
  */
 export async function panel_Z(data = {}) {
+    const modeList = Array.isArray(data.modes)
+        ? data.modes
+        : (data.mode && typeof data.mode === 'object' ? [data.mode] : []);
+    if (modeList.length > 4) throw new Error('Year supports at most 4 modes');
+    if (Array.isArray(data.scores) && data.scores.length > MAX_SCORES) throw new Error('Too many Year scores');
+    for (const mode of modeList) {
+        if (!mode || typeof mode !== 'object') throw new Error('Invalid Year mode');
+        if (!Number.isInteger(mode.mode) || mode.mode < 0 || mode.mode > 3) throw new Error('Invalid Year mode');
+        if (Array.isArray(mode.selected_stories) && mode.selected_stories.length > MAX_STORIES) {
+            throw new Error('Too many Year stories');
+        }
+    }
+    if (Array.isArray(data.stories) && data.stories.length > MAX_STORIES) throw new Error('Too many Year stories');
+    if (Array.isArray(data.bot_stories) && data.bot_stories.length > MAX_STORIES) {
+        throw new Error('Too many Year bot stories');
+    }
+
     let svg = readTemplate('template/Panel_A4.svg');
 
     const reg_index = /(?<=<g id="Index">)/;
@@ -469,12 +493,14 @@ export async function panel_Z(data = {}) {
         user_id: data.user_id,
         avatar_url: data.avatar_url,
     };
-    const rawStories = collectStories(data);
+    const {modeStories, botStories} = collectStories(data);
     const botStory = botSummaryStory(data);
     const scoreMap = buildScoreMap(data);
+    const botSectionIndex = modeStories.length;
     const stories = [
+        ...modeStories,
         ...(botStory ? [botStory] : []),
-        ...rawStories,
+        ...botStories,
     ].map(story => ({
         ...story,
         evidence: resolveStoryScores(story, scoreMap).map(normalizeScore),
@@ -528,16 +554,23 @@ export async function panel_Z(data = {}) {
 
     const storySvgs = [];
     let cursor = STORY_START_Y;
+    let previousBottom = null;
     stories.forEach((story, index) => {
+        if (index === botSectionIndex && index > 0 && previousBottom != null) {
+            storySvgs.push(`<rect x="${MARGIN}" y="${previousBottom + 39}" width="${CONTENT_WIDTH}" height="2" fill="#fff" opacity="0.2"/>`);
+            cursor = previousBottom + 80;
+        }
         let cards = storyCards[index];
         let storyTop = cursor;
         if (story.evidence.length === 0) cards = [];
         const result = renderStory(story, cards, storyTop);
         storySvgs.push(result.svg);
+        previousBottom = result.bottom;
         cursor = result.bottom + STORY_GAP;
     });
 
     const panelHeight = Math.max(330, Math.ceil(cursor));
+    if (panelHeight > MAX_HEIGHT) throw new Error('Year image exceeds maximum height');
     const cardHeight = panelHeight - 290;
 
     svg = svg.replaceAll('${panelheight}', String(panelHeight));
@@ -550,6 +583,7 @@ export async function panel_Z(data = {}) {
         ?? null;
     svg = setCustomBanner(svg, panelBanner, reg_banner);
     svg = setText(svg, storySvgs.join('\n'), reg_list);
+    if (Buffer.byteLength(svg) > MAX_SVG_BYTES) throw new Error('Year SVG exceeds 8 MB');
 
     return svg;
 }
