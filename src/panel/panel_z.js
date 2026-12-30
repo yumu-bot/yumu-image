@@ -1,0 +1,486 @@
+import {
+    getPanelNameSVG,
+    getSvgBody,
+    readTemplate,
+    rounds,
+    setCustomBanner,
+    setSvgBody,
+    setText,
+} from "../util/util.js";
+import {card_A1} from "../card/card_A1.js";
+import {card_C} from "../card/card_C.js";
+import {PanelGenerate} from "../util/panelGenerate.js";
+import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
+import {PuHuiTi, torus, torusBold} from "../util/font.js";
+import {createImageRouter, createSvgRouter} from "../util/image.js";
+
+export const router = createImageRouter(panel_z);
+export const router_svg = createSvgRouter(panel_z);
+
+const PANEL_WIDTH = 1920;
+const MARGIN = 40;
+const CONTENT_WIDTH = PANEL_WIDTH - MARGIN * 2;
+const STORY_START_Y = 330;
+const STORY_GAP = 40;
+
+const TITLE_SIZE = 40;
+const TITLE_ROW_HEIGHT = 60;
+const TITLE_VALUE_GAP = 40;
+const VALUE_SIZE = 52;
+const VALUE_SMALL_SIZE = 32;
+const METRIC_LABEL_SIZE = 24;
+const METRIC_LABEL_VALUE_GAP = 12;
+const DESCRIPTION_SIZE = 24;
+const DESCRIPTION_TOP_GAP = 12;
+const DESCRIPTION_BOTTOM_GAP = 28;
+const CARD_TOP_GAP = 20;
+const CARD_WIDTH = 900;
+const CARD_HEIGHT = 110;
+const CARD_GAP_X = 40;
+const CARD_GAP_Y = 40;
+const CARD_PER_ROW = 2;
+
+const CATEGORY_COLORS = {
+    PERSISTENCE: '#f4a9c5',
+    BREAKTHROUGH: '#96d9c4',
+    REGRET: '#e9bd81',
+    TIME: '#b3b1ed',
+    RECORD: '#92c9ea',
+};
+
+const STORY_METRICS = {
+    MOST_PLAYED: [
+        {key: 'attempts', label: '游玩次数（次）', format: 'int'},
+        {key: 'days', label: '游玩天数（天）', format: 'int'},
+    ],
+    MOST_RETRIES: [
+        {key: 'attempts', label: '连续重试次数（次）', format: 'int'},
+        {key: 'elapsedMinutes', label: '连续重试时长（分钟）', format: 'decimal'},
+    ],
+    LATEST_PLAY: [
+        {key: 'localSecondOfDay', label: '成绩结束时间', format: 'clock'},
+    ],
+    MOST_REGRETFUL: [
+        {key: 'pp', label: '谱面 PP', format: 'decimal'},
+        {key: 'accuracy', label: '准确率', format: 'accuracy'},
+        {key: 'misses', label: 'Miss 数', format: 'int'},
+    ],
+    BEST_PP_DAY: [
+        {key: 'unweightedRecordPpGain', label: '单日未加权 PP 提升', format: 'decimal'},
+    ],
+    CLOCK_OUT: [
+        {key: 'recordPpGain', label: '同图同 Mod PP 提升', format: 'decimal'},
+    ],
+    IMMEDIATE_RETRY: [
+        {key: 'estimatedRestartSeconds', label: '估算重开间隔（秒）', format: 'decimal'},
+    ],
+    COMEBACK: [
+        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+    ],
+    LAST_TRY_BEST: [
+        {key: 'attempts', label: '挑战次数（次）', format: 'int'},
+    ],
+    REVENGE: [
+        {key: 'daysAway', label: '回访间隔（天）', format: 'int'},
+    ],
+    FORMER_LIMIT: [
+        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+    ],
+    PP_STREAK: [
+        {key: 'recordCount', label: '连续刷新纪录谱面数（张）', format: 'int'},
+    ],
+    FINAL_STEP: [
+        {key: 'attemptsAfterNear', label: '达成 FC 所需次数（次）', format: 'int'},
+        {key: 'passedAttemptsAfterNear', label: '有效 PP 通关次数（次）', format: 'int'},
+    ],
+    BARELY_CROSSED: [
+        {key: 'targetPp', label: 'PP 档位', format: 'decimal'},
+    ],
+    TWO_SELVES: [
+        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+    ],
+    UNBROKEN_RECORD: [
+        {key: 'daysUnbroken', label: '纪录保持天数（天）', format: 'int'},
+    ],
+    SHORTEST_RECORD: [
+        {key: 'ppGain', label: 'PP 纪录提升', format: 'decimal'},
+    ],
+    INVISIBLE_PROGRESS: [
+        {key: 'accuracyGain', label: '准确率提升（百分点）', format: 'gain'},
+    ],
+    REPEATED_MISS: [
+        {key: 'repetitions', label: '相同 Miss 数', format: 'int'},
+    ],
+};
+
+const STORY_CARD_METRICS = {
+    COMEBACK: 'accuracy',
+    FORMER_LIMIT: 'accuracy',
+    TWO_SELVES: 'accuracy',
+    INVISIBLE_PROGRESS: 'accuracy',
+    FINAL_STEP: 'misses',
+    REPEATED_MISS: 'misses',
+};
+
+const normalizedScores = new WeakMap();
+
+function text(value) {
+    return value == null ? '' : String(value);
+}
+
+function wrapText(value, size, width) {
+    const lines = [];
+    const source = text(value).replace(/\r\n?/g, '\n');
+    for (const paragraph of source.split('\n')) {
+        let line = '';
+        let used = 0;
+        for (const char of paragraph) {
+            const advance = PuHuiTi.getTextWidth(char, size);
+            if (line && used + advance > width) {
+                lines.push(line);
+                line = '';
+                used = 0;
+            }
+            line += char;
+            used += advance;
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
+function formatMetricValue(value, format) {
+    if (format === 'int') return {big: Math.round(value).toLocaleString('en-US'), small: ''};
+    if (format === 'accuracy') {
+        const parts = rounds(value * 100, 2);
+        return {big: parts.integer, small: parts.decimal + '%'};
+    }
+    if (format === 'gain') {
+        const parts = rounds(value * 100, 2);
+        return {big: parts.integer, small: parts.decimal};
+    }
+    if (format === 'clock') {
+        return {
+            big: [Math.floor(value / 3600), Math.floor(value / 60) % 60, Math.floor(value) % 60]
+                .map(part => String(part).padStart(2, '0')).join(':'),
+            small: '',
+        };
+    }
+    const parts = rounds(value, 2);
+    return {big: parts.integer, small: parts.decimal};
+}
+
+function mainMetric(story = {}) {
+    const metrics = story.metrics ?? {};
+    for (const metric of STORY_METRICS[story.type] ?? []) {
+        const value = metrics[metric.key];
+        if (Number.isFinite(value)) return {...metric, value};
+    }
+    for (const [key, value] of Object.entries(metrics)) {
+        if (Number.isFinite(value)) return {key, label: key, format: 'decimal', value};
+    }
+    return null;
+}
+
+function cardMetricType(story = {}) {
+    const explicit = story.card_metric ?? story.score_metric ?? story.scoreMetric;
+    if (['pp', 'accuracy', 'misses', 'combo'].includes(explicit)) return explicit;
+    if (STORY_CARD_METRICS[story.type]) return STORY_CARD_METRICS[story.type];
+
+    const primary = mainMetric(story);
+    const key = primary?.key ?? '';
+    if (/accuracy/i.test(key)) return 'accuracy';
+    if (/miss|repetition/i.test(key)) return 'misses';
+    if (/combo/i.test(key)) return 'combo';
+    return 'pp';
+}
+
+function cardMetricValue(score, metric) {
+    if (metric === 'accuracy') {
+        const raw = Number(score.legacy_accuracy ?? score.accuracy ?? 0) || 0;
+        const percent = raw <= 1 ? raw * 100 : raw;
+        const parts = rounds(percent, 2);
+        return {value: parts.integer, unit: parts.decimal + '%'};
+    }
+    if (metric === 'misses') {
+        const misses = Number(score.statistics?.count_miss ?? score.misses ?? 0) || 0;
+        return {value: String(Math.max(0, Math.round(misses))), unit: 'Miss'};
+    }
+    if (metric === 'combo') {
+        const combo = Number(score.max_combo ?? score.combo ?? 0) || 0;
+        return {value: String(Math.max(0, Math.round(combo))), unit: 'x'};
+    }
+    const pp = Number(score.pp ?? score.statistics?.pp ?? 0) || 0;
+    if (pp >= 10000) {
+        const parts = rounds(pp, -4);
+        return {value: parts.integer, unit: parts.decimal + 'PP'};
+    }
+    return {value: String(Math.round(pp)), unit: 'PP'};
+}
+
+function normalizeScore(score = {}) {
+    if (!score || typeof score !== 'object') return score;
+    if (normalizedScores.has(score)) return normalizedScores.get(score);
+
+    const beatmap = score.beatmap ?? {};
+    const sourceSet = score.beatmapset ?? beatmap.beatmapset ?? {};
+    const rawSetId = score.beatmapset_id
+        ?? score.beatmapset?.id
+        ?? beatmap.beatmapset_id
+        ?? beatmap.beatmapset?.id
+        ?? sourceSet.id;
+    const setId = typeof rawSetId === 'string' && /^\d+$/.test(rawSetId) ? Number(rawSetId) : rawSetId;
+    const coverUrl = beatmap.cover_url ?? score.cover_url;
+    const covers = sourceSet.covers
+        ?? score.covers
+        ?? beatmap.covers
+        ?? (coverUrl ? {list: coverUrl, 'list@2x': coverUrl, cover: coverUrl} : undefined);
+
+    const beatmapset = {
+        ...sourceSet,
+        id: sourceSet.id ?? setId,
+        beatmapset_id: sourceSet.beatmapset_id ?? setId,
+        artist: sourceSet.artist ?? beatmap.artist ?? score.artist ?? '',
+        creator: sourceSet.creator ?? beatmap.creator ?? score.creator ?? '',
+        title: sourceSet.title ?? beatmap.title ?? score.title ?? '',
+        title_unicode: sourceSet.title_unicode ?? sourceSet.title ?? beatmap.title_unicode ?? beatmap.title ?? score.title ?? '',
+        aliases: sourceSet.aliases ?? beatmap.aliases,
+        covers,
+        ranked: sourceSet.ranked ?? score.ranked ?? beatmap.ranked,
+    };
+
+    const normalizedBeatmap = {
+        ...beatmap,
+        id: beatmap.id ?? beatmap.beatmap_id ?? score.beatmap_id,
+        beatmap_id: beatmap.beatmap_id ?? beatmap.id ?? score.beatmap_id,
+        version: beatmap.version ?? '',
+        difficulty_rating: beatmap.difficulty_rating ?? beatmap.star_rating ?? score.star_rating ?? 0,
+        beatmapset,
+    };
+
+    const rank = score.legacy_rank ?? score.rank ?? score.grade ?? (score.passed === false ? 'F' : 'S');
+    const normalized = {
+        ...score,
+        beatmap: normalizedBeatmap,
+        beatmapset,
+        beatmapset_id: setId,
+        legacy_accuracy: score.legacy_accuracy ?? score.accuracy ?? 0,
+        max_combo: score.max_combo ?? score.combo ?? 0,
+        legacy_rank: rank,
+        passed: score.passed ?? (rank !== 'F'),
+        pp: score.pp ?? score.statistics?.pp ?? 0,
+        mods: Array.isArray(score.mods) ? score.mods : [],
+    };
+
+    normalizedScores.set(score, normalized);
+    return normalized;
+}
+
+function collectStories(data = {}) {
+    if (Array.isArray(data.stories)) return data.stories;
+    if (Array.isArray(data.selected_stories)) return data.selected_stories;
+
+    const modes = Array.isArray(data.modes) ? data.modes : (data.mode && typeof data.mode === 'object' ? [data.mode] : []);
+    return modes.flatMap(mode => {
+        if (Array.isArray(mode?.selected_stories)) return mode.selected_stories;
+        if (Array.isArray(mode?.stories)) return mode.stories;
+        return [];
+    });
+}
+
+function buildScoreMap(data = {}) {
+    const map = new Map();
+    const source = data.scores;
+    const list = Array.isArray(source) ? source : (source && typeof source === 'object' ? Object.values(source) : []);
+    for (const score of list) {
+        if (score?.score_id != null) map.set(String(score.score_id), score);
+        if (score?.id != null) map.set(String(score.id), score);
+    }
+    return map;
+}
+
+function resolveStoryScores(story = {}, scoreMap) {
+    const result = [];
+    const seen = new Set();
+    const add = (score) => {
+        if (!score) return;
+        const key = score?.score_id != null ? `id:${score.score_id}` : score;
+        if (seen.has(key)) return;
+        seen.add(key);
+        result.push(score);
+    };
+
+    for (const score of story.evidence_scores ?? story.evidenceScores ?? story.scores ?? []) add(score);
+    for (const id of story.evidence_score_ids ?? story.evidenceScoreIds ?? story.score_ids ?? []) {
+        add(scoreMap.get(String(id)));
+    }
+    return result;
+}
+
+function renderStory(story, cards, top) {
+    const parts = [];
+    const title = text(story.title).replace(/\s+/g, ' ').trim();
+    const primary = mainMetric(story);
+    const metricLabel = primary?.label ?? '';
+    const metricParts = primary ? formatMetricValue(primary.value, primary.format) : {big: '', small: ''};
+    const metricValue = metricParts.big + metricParts.small;
+    const color = CATEGORY_COLORS[story.category] ?? '#f4a9c5';
+
+    const bigValueWidth = metricParts.big ? torusBold.getTextWidth(metricParts.big, VALUE_SIZE) : 0;
+    const smallValueWidth = metricParts.small ? torusBold.getTextWidth(metricParts.small, VALUE_SMALL_SIZE) : 0;
+    const valueWidth = bigValueWidth + smallValueWidth;
+    const labelWidth = metricLabel ? PuHuiTi.getTextWidth(metricLabel, METRIC_LABEL_SIZE) : 0;
+    const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
+    const smallValueX = valueX + bigValueWidth;
+    const labelX = valueX - (labelWidth ? METRIC_LABEL_VALUE_GAP : 0) - labelWidth;
+    const rightBlockLeft = metricLabel ? labelX : valueX;
+    const titleMaxWidth = metricValue
+        ? Math.max(0, rightBlockLeft - TITLE_VALUE_GAP - MARGIN)
+        : CONTENT_WIDTH;
+    const titleText = title && titleMaxWidth > 0
+        ? PuHuiTi.cutStringTail(title, TITLE_SIZE, titleMaxWidth, true)
+        : '';
+
+    const hasTitleRow = Boolean(titleText || metricValue || metricLabel);
+    const baseline = top + 48;
+    if (titleText) {
+        parts.push(PuHuiTi.getTextPath(titleText, MARGIN, baseline, TITLE_SIZE, 'left baseline', color));
+    }
+    if (metricLabel) {
+        parts.push(PuHuiTi.getTextPath(metricLabel, labelX, baseline, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
+    }
+    if (metricParts.big) {
+        parts.push(torusBold.getTextPath(metricParts.big, valueX, baseline, VALUE_SIZE, 'left baseline', '#fff'));
+    }
+    if (metricParts.small) {
+        parts.push(torusBold.getTextPath(metricParts.small, smallValueX, baseline, VALUE_SMALL_SIZE, 'left baseline', '#fff'));
+    }
+
+    let cursor = top + (hasTitleRow ? TITLE_ROW_HEIGHT : 0);
+    const description = text(story.description).trim();
+    if (description) {
+        cursor += DESCRIPTION_TOP_GAP;
+        for (const line of wrapText(description, DESCRIPTION_SIZE, CONTENT_WIDTH)) {
+            cursor += DESCRIPTION_SIZE * 1.45;
+            parts.push(PuHuiTi.getTextPath(line, MARGIN, cursor, DESCRIPTION_SIZE, 'left baseline', '#c4b6c1'));
+        }
+    }
+
+    let storyBottom = cursor;
+    if (cards.length > 0) {
+        cursor += description ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
+        const cardsTop = cursor;
+        const rows = Math.ceil(cards.length / CARD_PER_ROW);
+
+        for (let i = 0; i < cards.length; i++) {
+            const column = i % CARD_PER_ROW;
+            const row = Math.floor(i / CARD_PER_ROW);
+            const x = MARGIN + column * (CARD_WIDTH + CARD_GAP_X);
+            const y = cardsTop + row * (CARD_HEIGHT + CARD_GAP_Y);
+            parts.push(getSvgBody(x, y, cards[i].svg));
+        }
+
+        storyBottom = cardsTop + rows * CARD_HEIGHT + (rows - 1) * CARD_GAP_Y;
+    }
+
+    return {svg: parts.join(''), bottom: storyBottom};
+}
+
+/**
+ * 年度总结故事面板
+ * @param data
+ * @return {Promise<string>}
+ */
+export async function panel_z(data = {}) {
+    let svg = readTemplate('template/Panel_A4.svg');
+
+    const reg_index = /(?<=<g id="Index">)/;
+    const reg_me = /(?<=<g id="Me_Card_A1">)/;
+    const reg_list = /(?<=<g id="List_Card_H">)/;
+    const reg_banner = /(?<=<g style="clip-path: url\(#clippath-PA4-1\);">)/;
+
+    const user = data.user ?? {
+        username: data.username,
+        user_id: data.user_id,
+        avatar_url: data.avatar_url,
+    };
+    const rawStories = collectStories(data);
+    const scoreMap = buildScoreMap(data);
+    const stories = rawStories.map(story => ({
+        ...story,
+        evidence: resolveStoryScores(story, scoreMap).map(normalizeScore),
+    }));
+
+    const uniqueScores = [...new Set(stories.flatMap(story => story.evidence))];
+    const tasks = [
+        ...user2Task(user),
+        ...scores2Task(uniqueScores, 'list@2x'),
+        ...scores2Task(uniqueScores, 'cover'),
+    ];
+    const images = await imageDownloader(tasks);
+
+    const uid = user?.user_id ?? user?.id;
+    const cardA1 = await card_A1(PanelGenerate.user2CardA1(
+        user,
+        data.history_user ?? data.historyUser ?? null,
+        images.get(`avatar_${uid}`),
+        images.get(`banner_${uid}`),
+    ));
+
+    const flatCards = [];
+    stories.forEach((story, storyIndex) => {
+        story.evidence.forEach((score, evidenceIndex) => {
+            flatCards.push({storyIndex, evidenceIndex, score, metric: cardMetricType(story)});
+        });
+    });
+
+    const settled = await Promise.allSettled(flatCards.map(async item => {
+        const setId = item.score?.beatmapset_id ?? item.score?.beatmapset?.id;
+        const list = images.get(`list@2x_${setId}`) ?? null;
+        const cover = images.get(`cover_${setId}`) ?? null;
+        const param = await PanelGenerate.score2CardC(item.score, item.evidenceIndex + 1, list, cover);
+        const metric = cardMetricValue(item.score, item.metric);
+        param.index_b = metric.value;
+        param.index_m = metric.unit;
+        if (item.metric !== 'pp') param.index_l = '';
+        return card_C(param);
+    }));
+
+    const storyCards = stories.map(() => []);
+    settled.forEach((result, index) => {
+        if (result.status !== 'fulfilled') return;
+        const item = flatCards[index];
+        storyCards[item.storyIndex].push({
+            evidenceIndex: item.evidenceIndex,
+            svg: result.value,
+        });
+    });
+    storyCards.forEach(cards => cards.sort((a, b) => a.evidenceIndex - b.evidenceIndex));
+
+    const storySvgs = [];
+    let cursor = STORY_START_Y;
+    stories.forEach((story, index) => {
+        let cards = storyCards[index];
+        let storyTop = cursor;
+        if (story.evidence.length === 0) cards = [];
+        const result = renderStory(story, cards, storyTop);
+        storySvgs.push(result.svg);
+        cursor = result.bottom + STORY_GAP;
+    });
+
+    const panelHeight = Math.max(330, Math.ceil(cursor));
+    const cardHeight = panelHeight - 290;
+
+    svg = svg.replaceAll('${panelheight}', String(panelHeight));
+    svg = svg.replaceAll('${cardheight}', String(cardHeight));
+    svg = setText(svg, getPanelNameSVG(`Year Summary${data.year ? ` ${data.year}` : ''}`, 'Z'), reg_index);
+    svg = setSvgBody(svg, 40, 40, cardA1, reg_me);
+    const panelBanner = images.get(`banner_${uid}`)
+        ?? data?.user?.profile?.banner
+        ?? data?.user?.banner
+        ?? null;
+    svg = setCustomBanner(svg, panelBanner, reg_banner);
+    svg = setText(svg, storySvgs.join('\n'), reg_list);
+
+    return svg;
+}
