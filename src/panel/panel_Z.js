@@ -13,10 +13,10 @@ import {PanelGenerate} from "../util/panelGenerate.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
 import {PuHuiTi, torus, torusBold} from "../util/font.js";
 import {createImageRouter, createSvgRouter} from "../util/image.js";
-import {botStoryCategory, botStoryTitle, botUsageLines} from "../util/yearBot.js";
+import {botStoryCategory, botStoryTitle} from "../util/yearBot.js";
 
-export const router = createImageRouter(panel_z);
-export const router_svg = createSvgRouter(panel_z);
+export const router = createImageRouter(panel_Z);
+export const router_svg = createSvgRouter(panel_Z);
 
 const PANEL_WIDTH = 1920;
 const MARGIN = 40;
@@ -341,17 +341,15 @@ function collectStories(data = {}) {
     }));
 }
 
-function botSummaryStory(bot = {}) {
-    const total = Number(bot.total_calls) || 0;
-    if (total <= 0) return null;
-
+function botSummaryStory(data = {}) {
+    const summary = data.bot_summary;
+    if (!summary) return null;
     return {
-        type: 'BOT_USAGE',
-        category: 'PERSISTENCE',
-        title: 'Bot 使用概况',
-        description: botUsageLines(bot, {includeTotal: false}).join('\n'),
-        metrics: {total_calls: total},
-        evidence_score_ids: [],
+        ...summary,
+        type: summary.type ?? 'BOT_USAGE',
+        title: botStoryTitle(summary),
+        category: botStoryCategory(summary),
+        evidence_score_ids: summary.evidence_score_ids ?? summary.evidenceScoreIds ?? [],
     };
 }
 
@@ -458,7 +456,7 @@ function renderStory(story, cards, top) {
  * @param data
  * @return {Promise<string>}
  */
-export async function panel_z(data = {}) {
+export async function panel_Z(data = {}) {
     let svg = readTemplate('template/Panel_A4.svg');
 
     const reg_index = /(?<=<g id="Index">)/;
@@ -472,7 +470,7 @@ export async function panel_z(data = {}) {
         avatar_url: data.avatar_url,
     };
     const rawStories = collectStories(data);
-    const botStory = botSummaryStory(data.bot);
+    const botStory = botSummaryStory(data);
     const scoreMap = buildScoreMap(data);
     const stories = [
         ...(botStory ? [botStory] : []),
