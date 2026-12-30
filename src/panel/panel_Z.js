@@ -783,7 +783,9 @@ function renderDailyLine(values, lineMax, lineMin, chartX, chartBottom, chartWid
     if (total === 0) return '';
     const span = lineMax - lineMin;
     const xAt = index => chartX + (total > 1 ? index / (total - 1) * chartWidth : 0);
-    const yAt = value => chartBottom - (span > 0 ? (value - lineMin) / span * chartHeight : chartHeight / 2);
+    // 排名轴的 lineMax 是最小名次、lineMin 是最大名次，span 为负数，
+    // 这里不能用 span > 0 判断，否则所有点都会落到图表中线。
+    const yAt = value => chartBottom - (span !== 0 ? (value - lineMin) / span * chartHeight : chartHeight / 2);
 
     const runs = [];
     let run = [];
