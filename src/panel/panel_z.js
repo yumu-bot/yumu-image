@@ -13,6 +13,7 @@ import {PanelGenerate} from "../util/panelGenerate.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
 import {PuHuiTi, torus, torusBold} from "../util/font.js";
 import {createImageRouter, createSvgRouter} from "../util/image.js";
+import {botStoryCategory, botStoryTitle, botUsageLines} from "../util/yearBot.js";
 
 export const router = createImageRouter(panel_z);
 export const router_svg = createSvgRouter(panel_z);
@@ -110,6 +111,44 @@ const STORY_METRICS = {
     ],
     REPEATED_MISS: [
         {key: 'repetitions', label: '相同 Miss 数', format: 'int'},
+    ],
+    MOST_USED_SERVICE: [
+        {key: 'calls', label: '全年调用（次）', format: 'int'},
+        {key: 'share', label: '调用占比', format: 'accuracy'},
+    ],
+    BUSIEST_BOT_DAY: [
+        {key: 'calls', label: '单日调用（次）', format: 'int'},
+    ],
+    BOT_STREAK: [
+        {key: 'days', label: '连续使用（天）', format: 'int'},
+    ],
+    BOT_PEAK_HOUR: [
+        {key: 'hour', label: '最常用时段（时）', format: 'int'},
+        {key: 'calls', label: '该时段调用（次）', format: 'int'},
+        {key: 'share', label: '该时段占比', format: 'accuracy'},
+    ],
+    BOT_NIGHT_OWL: [
+        {key: 'calls', label: '凌晨调用（次）', format: 'int'},
+        {key: 'share', label: '凌晨占比', format: 'accuracy'},
+    ],
+    BOT_SERVICE_EXPLORER: [
+        {key: 'services', label: '使用功能（种）', format: 'int'},
+        {key: 'oneTimeServices', label: '只使用一次（种）', format: 'int'},
+    ],
+    BOT_SESSION_COMPANION: [
+        {key: 'sessions', label: '使用会话（个）', format: 'int'},
+        {key: 'callsInTopSession', label: '最活跃会话调用（次）', format: 'int'},
+    ],
+    BOT_RETURN_AFTER_GAP: [
+        {key: 'gapDays', label: '停用间隔（天）', format: 'int'},
+    ],
+    BOT_MONTHLY_CHAMPION: [
+        {key: 'month', label: '最活跃月份（月）', format: 'int'},
+        {key: 'calls', label: '当月调用（次）', format: 'int'},
+        {key: 'share', label: '当月占比', format: 'accuracy'},
+    ],
+    BOT_USAGE: [
+        {key: 'total_calls', label: '全年调用（次）', format: 'int'},
     ],
 };
 
@@ -277,15 +316,43 @@ function normalizeScore(score = {}) {
 }
 
 function collectStories(data = {}) {
-    if (Array.isArray(data.stories)) return data.stories;
-    if (Array.isArray(data.selected_stories)) return data.selected_stories;
+    const stories = [];
+    if (Array.isArray(data.stories)) {
+        stories.push(...data.stories);
+    } else if (Array.isArray(data.selected_stories)) {
+        stories.push(...data.selected_stories);
+    } else {
+        const modes = Array.isArray(data.modes) ? data.modes : (data.mode && typeof data.mode === 'object' ? [data.mode] : []);
+        stories.push(...modes.flatMap(mode => {
+            if (Array.isArray(mode?.selected_stories)) return mode.selected_stories;
+            if (Array.isArray(mode?.stories)) return mode.stories;
+            return [];
+        }));
+    }
 
-    const modes = Array.isArray(data.modes) ? data.modes : (data.mode && typeof data.mode === 'object' ? [data.mode] : []);
-    return modes.flatMap(mode => {
-        if (Array.isArray(mode?.selected_stories)) return mode.selected_stories;
-        if (Array.isArray(mode?.stories)) return mode.stories;
-        return [];
-    });
+    if (Array.isArray(data.bot_stories)) {
+        stories.push(...data.bot_stories);
+    }
+
+    return stories.map(story => ({
+        ...story,
+        title: botStoryTitle(story),
+        category: botStoryCategory(story),
+    }));
+}
+
+function botSummaryStory(bot = {}) {
+    const total = Number(bot.total_calls) || 0;
+    if (total <= 0) return null;
+
+    return {
+        type: 'BOT_USAGE',
+        category: 'PERSISTENCE',
+        title: 'Bot 使用概况',
+        description: botUsageLines(bot, {includeTotal: false}).join('\n'),
+        metrics: {total_calls: total},
+        evidence_score_ids: [],
+    };
 }
 
 function buildScoreMap(data = {}) {
@@ -405,8 +472,12 @@ export async function panel_z(data = {}) {
         avatar_url: data.avatar_url,
     };
     const rawStories = collectStories(data);
+    const botStory = botSummaryStory(data.bot);
     const scoreMap = buildScoreMap(data);
-    const stories = rawStories.map(story => ({
+    const stories = [
+        ...(botStory ? [botStory] : []),
+        ...rawStories,
+    ].map(story => ({
         ...story,
         evidence: resolveStoryScores(story, scoreMap).map(normalizeScore),
     }));
