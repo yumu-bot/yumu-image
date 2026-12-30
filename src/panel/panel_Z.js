@@ -698,46 +698,49 @@ function formatRankPercent(value) {
     return fixed.replace(/0+$/, '').replace(/\.$/, '');
 }
 
-function maxDailyIncrease(series, valueOf, direction = 'increase') {
-    let max = null;
-    let hasData = false;
-    for (const item of series) {
-        const values = carryForwardDailyValues(item.days.map(valueOf));
-        if (values.some(value => value != null)) hasData = true;
-        for (let index = 1; index < values.length; index++) {
-            const previous = values[index - 1];
-            const current = values[index];
-            if (previous == null || current == null) continue;
-            const change = direction === 'decrease' ? previous - current : current - previous;
-            if (change > 0 && (max == null || change > max)) max = change;
-        }
-    }
-    if (!hasData) return null;
-    return max ?? 0;
-}
-
 function formatDailyPpGain(value) {
     return (Math.round(value * 100) / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
 }
 
-function dailyHeaderMetric(section, series) {
-    if (section.kind === 'pp') {
-        const value = maxDailyIncrease(series, day => day.pp);
-        return value == null ? null : {label: '最多增量：', value: formatDailyPpGain(value)};
+function dailyDeltaFor(dailyMaxIncreases, key) {
+    const raw = dailyMaxIncreases && typeof dailyMaxIncreases === 'object' ? dailyMaxIncreases[key] : null;
+    if (!raw || typeof raw !== 'object' || raw.value == null || raw.value === '') return null;
+    const value = Number(raw.value);
+    if (!Number.isFinite(value)) return null;
+    const date = text(raw.date).slice(0, 10);
+    return {
+        value,
+        date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
+    };
+}
+
+function formatDailyDeltaValue(section, value) {
+    if (section.kind === 'count' || section.kind === 'rank') {
+        return Math.round(value).toLocaleString('en-US');
     }
-    if (section.kind === 'count') {
-        const value = maxDailyIncrease(series, day => day.play_count);
-        return value == null ? null : {label: '最多增量：', value: Math.round(value).toLocaleString('en-US')};
-    }
-    if (section.kind === 'hours') {
-        const value = maxDailyIncrease(series, day => day.play_time / 3600);
-        return value == null ? null : {label: '最多增量：', value: formatDailyPpGain(value)};
-    }
-    if (section.kind === 'rank') {
-        const value = maxDailyIncrease(series, day => day.global_rank, 'decrease');
-        return value == null ? null : {label: '最多提升：', value: Math.round(value).toLocaleString('en-US')};
-    }
-    return null;
+    return formatDailyPpGain(value);
+}
+
+function dailyDeltaUnit(kind) {
+    if (kind === 'pp') return ' PP';
+    if (kind === 'count') return ' 次';
+    if (kind === 'hours') return ' 小时';
+    if (kind === 'rank') return ' 名';
+    return '';
+}
+
+function dailyHeaderMetric(section) {
+    if (!section.delta) return null;
+    return {
+        label: section.kind === 'rank' ? '最多提升：' : '最多增量：',
+        value: formatDailyDeltaValue(section, section.delta.value),
+    };
+}
+
+function dailyDeltaTip(section, delta) {
+    if (!delta || !delta.date) return null;
+    const label = section.kind === 'rank' ? '单日最多提升' : '单日最多增量';
+    return `${label} ${formatDailyDeltaValue(section, delta.value)}${dailyDeltaUnit(section.kind)}，出现在 ${delta.date}。`;
 }
 
 function dailyRankSummaryLines(series) {
@@ -764,34 +767,44 @@ function dailyRankSummaryLines(series) {
     });
 }
 
-function dailySectionsFor(series) {
+function dailySectionsFor(series, dailyMaxIncreases) {
     if (series.length === 0) return [];
-    return [
+    const sections = [
         {
             title: '每日 PP',
             kind: 'pp',
+            deltaKey: 'pp',
             value: day => day.pp,
             lines: ['按日记录账户 PP 变化，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日游玩次数',
             kind: 'count',
+            deltaKey: 'play_count',
             value: day => day.play_count,
             lines: ['按日记录游玩次数，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日游玩时长',
             kind: 'hours',
+            deltaKey: 'play_time',
             value: day => day.play_time / 3600,
             lines: ['按日记录游玩时长，单位为小时，数据缺失时沿用前一日数值；开头缺失不绘制。'],
         },
         {
             title: '每日排名',
             kind: 'rank',
+            deltaKey: 'global_rank',
             value: day => day.global_rank,
             lines: ['全球排名曲线，数值越小排名越高；数据缺失时沿用前一日数值，开头缺失不绘制。', ...dailyRankSummaryLines(series)],
         },
     ];
+    sections.forEach(section => {
+        section.delta = dailyDeltaFor(dailyMaxIncreases, section.deltaKey);
+        const tip = dailyDeltaTip(section, section.delta);
+        if (tip) section.lines.push(tip);
+    });
+    return sections;
 }
 
 function dividerLine(y) {
@@ -848,7 +861,7 @@ function renderDailySection(section, series, top) {
 
     const parts = [];
     parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
-    const headerMetric = dailyHeaderMetric(section, series);
+    const headerMetric = dailyHeaderMetric(section);
     if (headerMetric) {
         const valueWidth = torusBold.getTextWidth(headerMetric.value, VALUE_SIZE);
         const labelWidth = PuHuiTi.getTextWidth(headerMetric.label, METRIC_LABEL_SIZE);
@@ -1123,7 +1136,7 @@ export async function panel_Z(data = {}) {
         modeList,
         Number.isInteger(parsedYear) && parsedYear > 0 ? parsedYear : null,
     );
-    const dailySections = dailySectionsFor(dailySeries);
+    const dailySections = dailySectionsFor(dailySeries, data.daily_max_increases);
     let dailyRendered = false;
     const renderDailySectionBlock = () => {
         if (dailyRendered || dailySections.length === 0) return;
