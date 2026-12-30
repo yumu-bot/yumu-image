@@ -10,7 +10,6 @@ import {
 import {card_A1} from "../card/card_A1.js";
 import {card_C} from "../card/card_C.js";
 import {PanelGenerate} from "../util/panelGenerate.js";
-import {PanelDraw} from "../util/panelDraw.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
 import {PuHuiTi, torusBold} from "../util/font.js";
 import {createImageRouter, createSvgRouter} from "../util/image.js";
@@ -586,9 +585,10 @@ function validMonthlyCounts(counts) {
         && counts.every(count => Number.isInteger(count) && count >= 0);
 }
 
-function numberOrZero(value) {
+function dailyNumber(value) {
     const number = Number(value);
-    return Number.isFinite(number) ? number : 0;
+    // 年度总结里 0 和 null 都表示该天数据不可用，不能当成真实的 0 画出来。
+    return Number.isFinite(number) && number > 0 ? number : null;
 }
 
 function buildDailyDays(daily, year) {
@@ -615,12 +615,12 @@ function buildDailyDays(daily, year) {
             const item = byDate.get(date);
             days.push({
                 date,
-                pp: numberOrZero(item?.pp),
-                play_count: numberOrZero(item?.play_count),
-                play_time: numberOrZero(item?.play_time),
-                global_rank: numberOrZero(item?.global_rank),
-                country_rank: numberOrZero(item?.country_rank),
-                global_rank_percent: numberOrZero(item?.global_rank_percent),
+                pp: dailyNumber(item?.pp),
+                play_count: dailyNumber(item?.play_count),
+                play_time: dailyNumber(item?.play_time),
+                global_rank: dailyNumber(item?.global_rank),
+                country_rank: dailyNumber(item?.country_rank),
+                global_rank_percent: dailyNumber(item?.global_rank_percent),
             });
         }
     }
@@ -689,31 +689,76 @@ function dailySectionsFor(series) {
             title: '每日 PP',
             kind: 'pp',
             value: day => day.pp,
-            lines: ['按日记录账户 PP 变化，缺失数据按 0 显示。'],
+            lines: ['按日记录账户 PP 变化，缺失数据不绘制，折线在该日断开。'],
         },
         {
             title: '每日游玩次数',
             kind: 'count',
             value: day => day.play_count,
-            lines: ['按日记录游玩次数，缺失数据按 0 显示。'],
+            lines: ['按日记录游玩次数，缺失数据不绘制，折线在该日断开。'],
         },
         {
             title: '每日游玩时长',
             kind: 'hours',
             value: day => day.play_time / 3600,
-            lines: ['按日记录游玩时长，单位为小时，缺失数据按 0 显示。'],
+            lines: ['按日记录游玩时长，单位为小时，缺失数据不绘制，折线在该日断开。'],
         },
         {
             title: '每日排名',
             kind: 'rank',
             value: day => day.global_rank,
-            lines: ['全球排名曲线，数值越小排名越高；缺失数据按 0 显示。', ...dailyRankSummaryLines(series)],
+            lines: ['全球排名曲线，数值越小排名越高；缺失数据不绘制，折线在该日断开。', ...dailyRankSummaryLines(series)],
         },
     ];
 }
 
 function dividerLine(y) {
     return `<rect x="${MARGIN}" y="${y}" width="${CONTENT_WIDTH}" height="2" fill="#fff" opacity="0.2"/>`;
+}
+
+function renderDailyLine(values, lineMax, lineMin, chartX, chartBottom, chartWidth, chartHeight, color, areaOpacity) {
+    const total = values.length;
+    if (total === 0) return '';
+    const span = lineMax - lineMin;
+    const xAt = index => chartX + (total > 1 ? index / (total - 1) * chartWidth : 0);
+    const yAt = value => chartBottom - (span > 0 ? (value - lineMin) / span * chartHeight : chartHeight / 2);
+
+    const runs = [];
+    let run = [];
+    values.forEach((value, index) => {
+        if (Number.isFinite(value)) {
+            run.push({index, value});
+        } else if (run.length > 0) {
+            runs.push(run);
+            run = [];
+        }
+    });
+    if (run.length > 0) runs.push(run);
+
+    const parts = [];
+    runs.forEach(points => {
+        if (points.length === 1) {
+            const point = points[0];
+            parts.push(`<circle cx="${xAt(point.index)}" cy="${yAt(point.value)}" r="3.5" fill="${color}"/>`);
+            return;
+        }
+        const commands = [`M ${xAt(points[0].index)} ${yAt(points[0].value)}`];
+        for (let i = 1; i < points.length; i++) {
+            const previous = points[i - 1];
+            const point = points[i];
+            const controlX = xAt(previous.index) + (xAt(point.index) - xAt(previous.index)) * 0.4;
+            const controlY = yAt(previous.value) + (yAt(point.value) - yAt(previous.value)) * 0.4;
+            commands.push(`S ${controlX} ${controlY} ${xAt(point.index)} ${yAt(point.value)}`);
+        }
+        const path = commands.join(' ');
+        parts.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
+        if (areaOpacity > 0) {
+            const startX = xAt(points[0].index);
+            const endX = xAt(points[points.length - 1].index);
+            parts.push(`<path d="${path} L ${endX} ${chartBottom} L ${startX} ${chartBottom} Z" fill="${color}" fill-opacity="${areaOpacity}" stroke="none"/>`);
+        }
+    });
+    return parts.join('');
 }
 
 function renderDailySection(section, series, top) {
@@ -755,26 +800,33 @@ function renderDailySection(section, series, top) {
     const chartTop = chartBottom - DAILY_CHART_HEIGHT;
     const metrics = series.map(item => ({
         ...item,
-        values: item.days.map(day => numberOrZero(section.value(day))),
+        values: item.days.map(day => dailyNumber(section.value(day))),
     }));
-    const allValues = metrics.flatMap(item => item.values);
+    const allValues = metrics.flatMap(item => item.values).filter(value => Number.isFinite(value));
     const isRank = section.kind === 'rank';
 
     let lineMax;
     let lineMin;
-    if (isRank) {
-        const positive = allValues.filter(value => value > 0);
-        lineMax = positive.length ? Math.min(...positive) : 0;
-        lineMin = positive.length ? Math.max(...positive) : 0;
-        if (lineMax === lineMin && lineMax > 0) lineMin = lineMax + Math.max(1, lineMax * 0.05);
+    if (allValues.length === 0) {
+        lineMax = 0;
+        lineMin = 0;
+    } else if (isRank) {
+        lineMax = Math.min(...allValues);
+        lineMin = Math.max(...allValues);
+        if (lineMax === lineMin) lineMin = lineMax + Math.max(1, lineMax * 0.05);
     } else {
-        lineMax = Math.max(0, ...allValues);
-        lineMin = lineMax > 0 ? Number.MIN_VALUE : 0;
+        lineMax = Math.max(...allValues);
+        lineMin = Math.min(...allValues);
+        if (lineMax === lineMin) {
+            const padding = Math.max(lineMax * 0.05, 1);
+            lineMax += padding;
+            lineMin = Math.max(0, lineMin - padding);
+        }
     }
 
-    const axisValues = isRank
-        ? (lineMax > 0 ? [lineMax, (lineMax + lineMin) / 2, lineMin] : [0, 0, 0])
-        : [lineMax, lineMax / 2, 0];
+    const axisValues = lineMax > 0 || lineMin > 0
+        ? [lineMax, (lineMax + lineMin) / 2, lineMin]
+        : [0, 0, 0];
     for (let i = 0; i < 3; i++) {
         const y = chartTop + DAILY_CHART_HEIGHT * i / 2;
         parts.push(`<line x1="${chartX}" y1="${y}" x2="${chartX + chartWidth}" y2="${y}" stroke="#fff" stroke-opacity="0.08" stroke-width="1" stroke-dasharray="6 8"/>`);
@@ -789,9 +841,9 @@ function renderDailySection(section, series, top) {
     });
 
     metrics.forEach(item => {
-        parts.push(PanelDraw.LineChart(
+        parts.push(renderDailyLine(
             item.values, lineMax, lineMin, chartX, chartBottom, chartWidth, DAILY_CHART_HEIGHT,
-            item.color, 1, metrics.length === 1 ? 0.12 : 0, 3, isRank,
+            item.color, metrics.length === 1 ? 0.12 : 0,
         ));
     });
 
