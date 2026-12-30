@@ -698,18 +698,18 @@ function formatRankPercent(value) {
     return fixed.replace(/0+$/, '').replace(/\.$/, '');
 }
 
-function maxDailyPpIncrease(series) {
+function maxDailyIncrease(series, valueOf, direction = 'increase') {
     let max = null;
     let hasData = false;
     for (const item of series) {
-        const values = carryForwardDailyValues(item.days.map(day => day.pp));
+        const values = carryForwardDailyValues(item.days.map(valueOf));
         if (values.some(value => value != null)) hasData = true;
         for (let index = 1; index < values.length; index++) {
             const previous = values[index - 1];
             const current = values[index];
             if (previous == null || current == null) continue;
-            const increase = current - previous;
-            if (increase > 0 && (max == null || increase > max)) max = increase;
+            const change = direction === 'decrease' ? previous - current : current - previous;
+            if (change > 0 && (max == null || change > max)) max = change;
         }
     }
     if (!hasData) return null;
@@ -718,6 +718,26 @@ function maxDailyPpIncrease(series) {
 
 function formatDailyPpGain(value) {
     return (Math.round(value * 100) / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
+}
+
+function dailyHeaderMetric(section, series) {
+    if (section.kind === 'pp') {
+        const value = maxDailyIncrease(series, day => day.pp);
+        return value == null ? null : {label: '最多增量：', value: formatDailyPpGain(value)};
+    }
+    if (section.kind === 'count') {
+        const value = maxDailyIncrease(series, day => day.play_count);
+        return value == null ? null : {label: '最多增量：', value: Math.round(value).toLocaleString('en-US')};
+    }
+    if (section.kind === 'hours') {
+        const value = maxDailyIncrease(series, day => day.play_time / 3600);
+        return value == null ? null : {label: '最多增量：', value: formatDailyPpGain(value)};
+    }
+    if (section.kind === 'rank') {
+        const value = maxDailyIncrease(series, day => day.global_rank, 'decrease');
+        return value == null ? null : {label: '最多提升：', value: Math.round(value).toLocaleString('en-US')};
+    }
+    return null;
 }
 
 function dailyRankSummaryLines(series) {
@@ -828,18 +848,14 @@ function renderDailySection(section, series, top) {
 
     const parts = [];
     parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
-    if (section.kind === 'pp') {
-        const maxIncrease = maxDailyPpIncrease(series);
-        if (maxIncrease != null) {
-            const label = '最多增量：';
-            const value = formatDailyPpGain(maxIncrease);
-            const valueWidth = torusBold.getTextWidth(value, VALUE_SIZE);
-            const labelWidth = PuHuiTi.getTextWidth(label, METRIC_LABEL_SIZE);
-            const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
-            const labelX = valueX - METRIC_LABEL_VALUE_GAP - labelWidth;
-            parts.push(PuHuiTi.getTextPath(label, labelX, top + 48, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
-            parts.push(torusBold.getTextPath(value, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
-        }
+    const headerMetric = dailyHeaderMetric(section, series);
+    if (headerMetric) {
+        const valueWidth = torusBold.getTextWidth(headerMetric.value, VALUE_SIZE);
+        const labelWidth = PuHuiTi.getTextWidth(headerMetric.label, METRIC_LABEL_SIZE);
+        const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
+        const labelX = valueX - METRIC_LABEL_VALUE_GAP - labelWidth;
+        parts.push(PuHuiTi.getTextPath(headerMetric.label, labelX, top + 48, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
+        parts.push(torusBold.getTextPath(headerMetric.value, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
     }
 
     let cursor = top + TITLE_ROW_HEIGHT;
