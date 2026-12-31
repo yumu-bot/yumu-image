@@ -66,12 +66,12 @@ const CATEGORY_COLORS = {
 
 const STORY_METRICS = {
     MOST_PLAYED: [
-        {key: 'attempts', label: '游玩次数（次）', format: 'int'},
-        {key: 'days', label: '游玩天数（天）', format: 'int'},
+        {key: 'attempts', label: '游玩次数', format: 'int'},
+        {key: 'days', label: '游玩天数', format: 'int'},
     ],
     MOST_RETRIES: [
-        {key: 'attempts', label: '连续重试次数（次）', format: 'int'},
-        {key: 'elapsedMinutes', label: '连续重试时长（分钟）', format: 'decimal'},
+        {key: 'attempts', label: '连续重试次数', format: 'int'},
+        {key: 'elapsedMinutes', label: '连续重试时长', format: 'decimal'},
     ],
     LATEST_PLAY: [
         {key: 'localSecondOfDay', label: '成绩结束时间', format: 'clock'},
@@ -85,26 +85,26 @@ const STORY_METRICS = {
         {key: 'recordPpGain', label: '同图同 Mod PP 提升', format: 'decimal'},
     ],
     IMMEDIATE_RETRY: [
-        {key: 'estimatedRestartSeconds', label: '估算重开间隔（秒）', format: 'decimal'},
+        {key: 'estimatedRestartSeconds', label: '估算重开间隔', format: 'decimal'},
     ],
     COMEBACK: [
         {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     LAST_TRY_BEST: [
-        {key: 'attempts', label: '挑战次数（次）', format: 'int'},
+        {key: 'attempts', label: '挑战次数', format: 'int'},
     ],
     REVENGE: [
-        {key: 'daysAway', label: '回访间隔（天）', format: 'int'},
+        {key: 'daysAway', label: '回访间隔', format: 'int'},
     ],
     FORMER_LIMIT: [
         {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     PP_STREAK: [
-        {key: 'recordCount', label: '连续刷新纪录谱面数（张）', format: 'int'},
+        {key: 'recordCount', label: '连续刷新纪录谱面数', format: 'int'},
     ],
     FINAL_STEP: [
-        {key: 'attemptsAfterNear', label: '达成 FC 所需次数（次）', format: 'int'},
-        {key: 'passedAttemptsAfterNear', label: '有效 PP 通关次数（次）', format: 'int'},
+        {key: 'attemptsAfterNear', label: '达成 FC 所需次数', format: 'int'},
+        {key: 'passedAttemptsAfterNear', label: '有效 PP 通关次数', format: 'int'},
     ],
     BARELY_CROSSED: [
         {key: 'targetPp', label: 'PP 档位', format: 'decimal'},
@@ -113,7 +113,7 @@ const STORY_METRICS = {
         {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
     ],
     UNBROKEN_RECORD: [
-        {key: 'daysUnbroken', label: '纪录保持天数（天）', format: 'int'},
+        {key: 'daysUnbroken', label: '纪录保持天数', format: 'int'},
     ],
     SHORTEST_RECORD: [
         {key: 'ppGain', label: 'PP 纪录提升', format: 'decimal'},
@@ -125,48 +125,48 @@ const STORY_METRICS = {
         {key: 'repetitions', label: '相同 Miss 数', format: 'int'},
     ],
     MOST_USED_SERVICE: [
-        {key: 'calls', label: '全年调用（次）', format: 'int'},
+        {key: 'calls', label: '全年调用', format: 'int'},
         {key: 'share', label: '调用占比', format: 'accuracy'},
     ],
     BUSIEST_BOT_DAY: [
-        {key: 'calls', label: '单日调用（次）', format: 'int'},
+        {key: 'calls', label: '单日调用', format: 'int'},
     ],
     BOT_STREAK: [
-        {key: 'days', label: '连续使用（天）', format: 'int'},
+        {key: 'days', label: '连续使用', format: 'int'},
     ],
     BOT_ACTIVE_DAYS: [
-        {key: 'days', label: '使用天数（天）', format: 'int'},
+        {key: 'days', label: '使用天数', format: 'int'},
     ],
     BOT_PEAK_HOUR: [
-        {key: 'hour', label: '最常用时段（时）', format: 'int'},
-        {key: 'calls', label: '该时段调用（次）', format: 'int'},
+        {key: 'hour', label: '最常用时段', format: 'int'},
+        {key: 'calls', label: '该时段调用', format: 'int'},
         {key: 'share', label: '该时段占比', format: 'accuracy'},
     ],
     BOT_NIGHT_OWL: [
-        {key: 'calls', label: '凌晨调用（次）', format: 'int'},
+        {key: 'calls', label: '凌晨调用', format: 'int'},
         {key: 'share', label: '凌晨占比', format: 'accuracy'},
     ],
     BOT_SERVICE_EXPLORER: [
-        {key: 'services', label: '使用功能（种）', format: 'int'},
-        {key: 'oneTimeServices', label: '只使用一次（种）', format: 'int'},
+        {key: 'services', label: '使用功能', format: 'int'},
+        {key: 'oneTimeServices', label: '只使用一次', format: 'int'},
     ],
     BOT_SESSION_COMPANION: [
-        {key: 'callsInTopSession', label: '最活跃群聊/单聊调用（次）', format: 'int'},
-        {key: 'sessions', label: '使用群聊/单聊（个）', format: 'int'},
+        {key: 'callsInTopSession', label: '最活跃群聊/单聊调用', format: 'int'},
+        {key: 'sessions', label: '使用群聊/单聊', format: 'int'},
     ],
     BOT_RETURN_AFTER_GAP: [
-        {key: 'gapDays', label: '停用间隔（天）', format: 'int'},
+        {key: 'gapDays', label: '停用间隔', format: 'int'},
     ],
     BOT_MONTHLY_CHAMPION: [
-        {key: 'month', label: '最活跃月份（月）', format: 'int'},
-        {key: 'calls', label: '当月调用（次）', format: 'int'},
+        {key: 'month', label: '最活跃月份', format: 'int'},
+        {key: 'calls', label: '当月调用', format: 'int'},
         {key: 'share', label: '当月占比', format: 'accuracy'},
     ],
     BOT_USAGE: [
-        {key: 'total_calls', label: '全年调用（次）', format: 'int'},
+        {key: 'total_calls', label: '全年调用', format: 'int'},
     ],
     ANNUAL_BEST_SCORES: [
-        {key: 'count', label: '新增最佳成绩（个）', format: 'int'},
+        {key: 'count', label: '新增最佳成绩', format: 'int'},
     ],
 };
 
@@ -569,13 +569,53 @@ function metricTotalSuffix(story, metric, botTotals, year) {
     return suffix + parenthetical;
 }
 
+function renderBotServicePills(services, top, color) {
+    const fontSize = 22;
+    const height = 44;
+    const inset = 4;
+    const innerHeight = height - inset * 2;
+    const innerPadX = 12;
+    const nameCountGap = 12;
+    const rightPad = 16;
+    const groupGap = 26;
+    const rowGap = 12;
+    const parts = [];
+    let x = MARGIN;
+    let y = top;
+    for (const service of services) {
+        const name = text(service?.name).trim();
+        if (!name) continue;
+        const count = Math.round(Number(service?.count) || 0).toLocaleString('en-US');
+        const nameWidth = torusBold.getTextWidth(name, fontSize);
+        const innerWidth = nameWidth + innerPadX * 2;
+        const countWidth = torusBold.getTextWidth(count, fontSize);
+        const pairWidth = inset + innerWidth + nameCountGap + countWidth + rightPad;
+        if (x > MARGIN && x + pairWidth > MARGIN + CONTENT_WIDTH) {
+            x = MARGIN;
+            y += height + rowGap;
+        }
+        const baseline = y + height / 2 + fontSize * 0.36;
+        const innerX = x + inset;
+        const countX = innerX + innerWidth + nameCountGap;
+        parts.push(`<rect x="${x}" y="${y}" width="${pairWidth}" height="${height}" rx="${height / 2}" fill="#382e38"/>`);
+        parts.push(`<rect x="${innerX}" y="${y + inset}" width="${innerWidth}" height="${innerHeight}" rx="${innerHeight / 2}" fill="${color}" fill-opacity="0.22"/>`);
+        parts.push(torusBold.getTextPath(name, innerX + innerWidth / 2, baseline, fontSize, 'center baseline', '#fff'));
+        parts.push(torusBold.getTextPath(count, countX, baseline, fontSize, 'left baseline', color));
+        x += pairWidth + groupGap;
+    }
+    return {svg: parts.join(''), bottom: y + height};
+}
+
 function renderStory(story, cards, top, botTotals = null, year = null) {
     const parts = [];
     const title = text(story.title).replace(/\s+/g, ' ').trim();
     const primary = displayMetric(story);
     const metricLabel = primary?.label ?? '';
+    const metricUnit = text(story.metricUnit ?? story.metric_unit).trim();
     const metricParts = primary ? formatMetricValue(primary.value, primary.format) : {big: '', small: ''};
-    const suffix = metricTotalSuffix(story, primary, botTotals, year) ?? '';
+    const denominatorSuffix = metricTotalSuffix(story, primary, botTotals, year) ?? '';
+    if (metricUnit && !denominatorSuffix) metricParts.small += metricUnit;
+    const suffix = denominatorSuffix + (denominatorSuffix ? metricUnit : '');
     const metricValue = metricParts.big + metricParts.small + suffix;
     const color = CATEGORY_COLORS[story.category] ?? '#f4a9c5';
 
@@ -615,7 +655,15 @@ function renderStory(story, cards, top, botTotals = null, year = null) {
     }
 
     let cursor = top + (hasTitleRow ? TITLE_ROW_HEIGHT : 0);
-    const description = text(story.description).trim();
+    const topServices = Array.isArray(story.topServices) ? story.topServices : [];
+    let description = text(story.description).trim();
+    if (topServices.length) {
+        description = description
+            .split(/\r?\n/)
+            .filter(line => !line.trim().startsWith('Top 功能：'))
+            .join('\n')
+            .trim();
+    }
     if (description) {
         cursor += DESCRIPTION_TOP_GAP;
         for (const line of wrapText(description, DESCRIPTION_SIZE, CONTENT_WIDTH)) {
@@ -623,10 +671,16 @@ function renderStory(story, cards, top, botTotals = null, year = null) {
             parts.push(PuHuiTi.getTextPath(line, MARGIN, cursor, DESCRIPTION_SIZE, 'left baseline', '#c4b6c1'));
         }
     }
+    if (topServices.length) {
+        cursor += DESCRIPTION_TOP_GAP;
+        const pills = renderBotServicePills(topServices, cursor, color);
+        parts.push(pills.svg);
+        cursor = pills.bottom;
+    }
 
     let storyBottom = cursor;
     if (cards.length > 0) {
-        cursor += description ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
+        cursor += description || topServices.length ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
         const cardsTop = cursor;
         const rows = Math.ceil(cards.length / CARD_PER_ROW);
 
@@ -751,19 +805,30 @@ function dailyDeltaFor(dailyMaxIncreases, key) {
 
 function dailyDeltaUnit(kind) {
     if (kind === 'pp') return ' PP';
-    if (kind === 'count') return ' 次';
-    if (kind === 'hours') return ' 小时';
-    if (kind === 'rank') return ' 名';
+    if (kind === 'count') return 'x';
     return '';
 }
 
 function formatDailyDeltaParts(section, value) {
-    const unit = dailyDeltaUnit(section.kind);
-    if (section.kind === 'count' || section.kind === 'rank') {
-        return {big: Math.round(value).toLocaleString('en-US'), small: unit};
+    if (section.kind === 'rank') {
+        // osu! 排名习惯用 # 前缀，这里把 # 作为小号前缀绘制。
+        return {prefix: '#', big: Math.round(value).toLocaleString('en-US'), small: ''};
+    }
+    if (section.kind === 'hours') {
+        const total = Math.max(0, Math.round(value * 3600));
+        const hour = Math.floor(total / 3600);
+        const minute = Math.floor(total / 60) % 60;
+        const second = total % 60;
+        return {
+            big: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+            small: `:${String(second).padStart(2, '0')}`,
+        };
+    }
+    if (section.kind === 'count') {
+        return {big: Math.round(value).toLocaleString('en-US'), small: dailyDeltaUnit('count')};
     }
     const [integer, decimal] = formatDailyPpGain(value).split('.');
-    return {big: integer, small: (decimal ? `.${decimal}` : '') + unit};
+    return {big: integer, small: (decimal ? `.${decimal}` : '') + dailyDeltaUnit('pp')};
 }
 
 function dailyHeaderMetric(section) {
@@ -872,15 +937,21 @@ function renderDailySection(section, series, top) {
     parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
     const headerMetric = dailyHeaderMetric(section);
     if (headerMetric) {
+        const prefixWidth = headerMetric.prefix ? torusBold.getTextWidth(headerMetric.prefix, VALUE_SMALL_SIZE) : 0;
         const bigWidth = torusBold.getTextWidth(headerMetric.big, VALUE_SIZE);
         const smallWidth = headerMetric.small ? torusBold.getTextWidth(headerMetric.small, VALUE_SMALL_SIZE) : 0;
-        const valueWidth = bigWidth + smallWidth;
+        const valueWidth = prefixWidth + bigWidth + smallWidth;
         const labelWidth = PuHuiTi.getTextWidth(headerMetric.label, METRIC_LABEL_SIZE);
         const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
-        const smallValueX = valueX + bigWidth;
+        const prefixX = valueX;
+        const bigValueX = valueX + prefixWidth;
+        const smallValueX = bigValueX + bigWidth;
         const labelX = valueX - METRIC_LABEL_VALUE_GAP - labelWidth;
         parts.push(PuHuiTi.getTextPath(headerMetric.label, labelX, top + 48, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
-        parts.push(torusBold.getTextPath(headerMetric.big, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
+        if (headerMetric.prefix) {
+            parts.push(torusBold.getTextPath(headerMetric.prefix, prefixX, top + 48, VALUE_SMALL_SIZE, 'left baseline', '#fff'));
+        }
+        parts.push(torusBold.getTextPath(headerMetric.big, bigValueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
         if (headerMetric.small) {
             parts.push(torusBold.getTextPath(headerMetric.small, smallValueX, top + 48, VALUE_SMALL_SIZE, 'left baseline', '#fff'));
         }
@@ -1076,6 +1147,9 @@ export async function panel_Z(data = {}) {
         hasBotMonthlyChart ? line => line.trim().startsWith('月度分布：') : null,
     );
     const botTotals = data.bot_totals ?? data.botTotals ?? null;
+    const botTopServices = Array.isArray(botUsage?.top_services)
+        ? botUsage.top_services
+        : (Array.isArray(botUsage?.topServices) ? botUsage.topServices : []);
     const scoreMap = buildScoreMap(data);
     const botSectionIndex = modeStories.length + (bestStory ? 1 : 0);
     const stories = [
@@ -1085,6 +1159,7 @@ export async function panel_Z(data = {}) {
         ...botStories,
     ].map(story => ({
         ...story,
+        topServices: story.type === 'MOST_USED_SERVICE' ? botTopServices : null,
         evidence: story.fixedEvidence
             ? (story.evidence ?? []).map(normalizeScore)
             : resolveStoryScores(story, scoreMap).map(normalizeScore),
