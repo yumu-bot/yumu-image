@@ -732,12 +732,6 @@ function formatDailyAxisValue(value, kind) {
     return value.toFixed(2).replace(/\.?0+$/, '') || '0';
 }
 
-function formatRankPercent(value) {
-    if (!Number.isFinite(value) || value <= 0) return '';
-    const fixed = value >= 1 ? value.toFixed(2) : value.toFixed(4);
-    return fixed.replace(/0+$/, '').replace(/\.$/, '');
-}
-
 function formatDailyPpGain(value) {
     return (Math.round(value * 100) / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
 }
@@ -752,13 +746,6 @@ function dailyDeltaFor(dailyMaxIncreases, key) {
         value,
         date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
     };
-}
-
-function formatDailyDeltaValue(section, value) {
-    if (section.kind === 'count' || section.kind === 'rank') {
-        return Math.round(value).toLocaleString('en-US');
-    }
-    return formatDailyPpGain(value);
 }
 
 function dailyDeltaUnit(kind) {
@@ -786,72 +773,44 @@ function dailyHeaderMetric(section) {
     };
 }
 
-function dailyDeltaTip(section, delta) {
-    if (!delta || !delta.date) return null;
-    const label = section.kind === 'rank' ? '单日最多提升' : '单日最多增量';
-    return `${label} ${formatDailyDeltaValue(section, delta.value)}${dailyDeltaUnit(section.kind)}，出现在 ${delta.date}。`;
-}
-
-function dailyRankSummaryLines(series) {
-    return series.map(item => {
-        let latest = null;
-        for (let index = item.days.length - 1; index >= 0; index--) {
-            const day = item.days[index];
-            if (day.global_rank > 0 || day.country_rank > 0 || day.global_rank_percent > 0) {
-                latest = day;
-                break;
-            }
-        }
-        if (!latest) return `${item.name}：暂无排名数据。`;
-        const values = [];
-        if (latest.global_rank > 0) {
-            values.push(`全球 #${Math.round(latest.global_rank).toLocaleString('en-US')}`);
-        }
-        if (latest.country_rank > 0) {
-            values.push(`国家 #${Math.round(latest.country_rank).toLocaleString('en-US')}`);
-        }
-        const percent = formatRankPercent(latest.global_rank_percent);
-        if (percent) values.push(`前 ${percent}%`);
-        return `${item.name} 最新排名：${values.join('，')}。`;
-    });
-}
-
-function dailySectionsFor(series, dailyMaxIncreases) {
+function dailySectionsFor(series, dailyMaxIncreases, dailyTips) {
     if (series.length === 0) return [];
+    const tips = dailyTips && typeof dailyTips === 'object' ? dailyTips : {};
+    const linesFor = key => Array.isArray(tips[key])
+        ? tips[key].map(line => text(line)).filter(Boolean)
+        : [];
     const sections = [
         {
             title: '每日 PP',
             kind: 'pp',
             deltaKey: 'pp',
             value: day => day.pp,
-            lines: ['按日记录账户 PP 变化，数据缺失时沿用前一日数值；开头缺失不绘制。'],
+            lines: linesFor('pp'),
         },
         {
             title: '每日游玩次数',
             kind: 'count',
             deltaKey: 'play_count',
             value: day => day.play_count,
-            lines: ['按日记录游玩次数，数据缺失时沿用前一日数值；开头缺失不绘制。'],
+            lines: linesFor('play_count'),
         },
         {
             title: '每日游玩时长',
             kind: 'hours',
             deltaKey: 'play_time',
             value: day => day.play_time / 3600,
-            lines: ['按日记录游玩时长，单位为小时，数据缺失时沿用前一日数值；开头缺失不绘制。'],
+            lines: linesFor('play_time'),
         },
         {
             title: '每日排名',
             kind: 'rank',
             deltaKey: 'global_rank',
             value: day => day.global_rank,
-            lines: ['全球排名曲线，数值越小排名越高；数据缺失时沿用前一日数值，开头缺失不绘制。', ...dailyRankSummaryLines(series)],
+            lines: linesFor('global_rank'),
         },
     ];
     sections.forEach(section => {
         section.delta = dailyDeltaFor(dailyMaxIncreases, section.deltaKey);
-        const tip = dailyDeltaTip(section, section.delta);
-        if (tip) section.lines.push(tip);
     });
     return sections;
 }
@@ -1191,7 +1150,11 @@ export async function panel_Z(data = {}) {
         modeList,
         Number.isInteger(parsedYear) && parsedYear > 0 ? parsedYear : null,
     );
-    const dailySections = dailySectionsFor(dailySeries, data.daily_max_increases);
+    const dailySections = dailySectionsFor(
+        dailySeries,
+        data.daily_max_increases,
+        data.daily_tips ?? data.dailyTips,
+    );
     let dailyRendered = false;
     const renderDailySectionBlock = () => {
         if (dailyRendered || dailySections.length === 0) return;
