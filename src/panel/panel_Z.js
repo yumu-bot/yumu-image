@@ -280,6 +280,8 @@ function displayMetric(story = {}) {
 function cardMetricType(story = {}) {
     const explicit = story.card_metric ?? story.score_metric ?? story.scoreMetric;
     if (['pp', 'accuracy', 'misses', 'combo', 'playcount'].includes(explicit)) return explicit;
+    // FINAL_STEP 有两种: 冲 FC 的故事看 miss, 冲 PP 档位的故事看成绩 PP.
+    if (story.type === 'FINAL_STEP' && Number.isFinite(story.metrics?.targetPp)) return 'pp';
     if (STORY_CARD_METRICS[story.type]) return STORY_CARD_METRICS[story.type];
 
     const primary = mainMetric(story);
@@ -847,28 +849,28 @@ function dailySectionsFor(series, dailyMaxIncreases, dailyTips) {
         : [];
     const sections = [
         {
-            title: '每日 PP',
+            title: 'PP图表',
             kind: 'pp',
             deltaKey: 'pp',
             value: day => day.pp,
             lines: linesFor('pp'),
         },
         {
-            title: '每日游玩次数',
+            title: '游玩次数图表',
             kind: 'count',
             deltaKey: 'play_count',
             value: day => day.play_count,
             lines: linesFor('play_count'),
         },
         {
-            title: '每日游玩时长',
+            title: '游玩时长图表',
             kind: 'hours',
             deltaKey: 'play_time',
             value: day => day.play_time / 3600,
             lines: linesFor('play_time'),
         },
         {
-            title: '每日排名',
+            title: '排名图表',
             kind: 'rank',
             deltaKey: 'global_rank',
             value: day => day.global_rank,
