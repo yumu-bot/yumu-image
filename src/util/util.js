@@ -1137,6 +1137,16 @@ function toHttpImagePath(path) {
     return HTTP_OTHER_PATH + path;
 }
 
+export function getProfileImagePath(source) {
+    if (typeof source !== 'string' || !source.trim()) return null;
+    if (!path_util.isAbsolute(source) || source.startsWith('//')) return source;
+    if (path_util.basename(path_util.dirname(source)) !== 'user-profile') return source;
+
+    const url = toHttpImagePath(source);
+    if (url === source) return url;
+    return fs.existsSync(source) ? url : null;
+}
+
 /**
  * 下载网图或读取本地缓存，统一返回可直接嵌入 SVG 的图片地址。
  * 本地文件映射为 HTTP_ 前缀路径(由 SVG 渲染服务解析回本地文件),
@@ -2549,8 +2559,9 @@ export function getMatchDuration(match) {
  * @param custom_opacity
  */
 export function setCustomBanner(svg, custom = null, reg_banner, custom_opacity = 0.7) {
-    if (custom) {
-        return setImage(svg, 0, 0, 1920, 320, custom, reg_banner, custom_opacity);
+    const banner = getProfileImagePath(custom);
+    if (banner) {
+        return setImage(svg, 0, 0, 1920, 320, banner, reg_banner, custom_opacity);
     } else {
         return setImage(svg, 0, 0, 1920, 320, getRandomBannerPath(), reg_banner, 0.7);
     }

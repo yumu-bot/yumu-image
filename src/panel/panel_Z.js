@@ -1,5 +1,6 @@
 import {
     getPanelNameSVG,
+    getProfileImagePath,
     getSvgBody,
     readTemplate,
     rounds,
@@ -1207,8 +1208,8 @@ export async function panel_Z(data = {}) {
     svg = svg.replaceAll('${cardheight}', String(cardHeight));
     svg = setText(svg, getPanelNameSVG(`Year Summary${data.year ? ` ${data.year}` : ''}`, 'Z'), reg_index);
     svg = setSvgBody(svg, 40, 40, cardA1, reg_me);
-    const panelBanner = images.get(`banner_${uid}`)
-        ?? data?.user?.profile?.banner
+    const panelBanner = getProfileImagePath(data?.user?.profile?.banner)
+        ?? images.get(`banner_${uid}`)
         ?? data?.user?.banner
         ?? null;
     svg = setCustomBanner(svg, panelBanner, reg_banner);

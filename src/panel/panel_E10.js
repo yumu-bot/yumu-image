@@ -11,6 +11,7 @@ import {
     getImageFromV3,
     getKeyDifficulty,
     getMapStatusImage,
+    getProfileImagePath,
     getSvgBody,
     getTimeDifference,
     isEmptyArray,
@@ -935,7 +936,7 @@ const component_E11 = (
 // 私有转换方式
 const PanelEGenerate = {
     user2componentE1: async (user) => {
-        const background = user?.profile?.card || await getBanner(user);
+        const background = getProfileImagePath(user?.profile?.card) ?? await getBanner(user);
         const avatar = await getAvatar(user);
 
         const left = user?.statistics?.global_rank ? (user.statistics.global_rank.toString()) :

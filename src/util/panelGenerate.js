@@ -7,6 +7,7 @@ import {
     readNetImage,
     getAvatar,
     getBanner,
+    getProfileImagePath,
     isNullOrEmptyObject,
     isNotNull,
     isNotEmptyArray,
@@ -82,7 +83,7 @@ export const PanelGenerate = {
          */
         const bg = (user?.qq > 0)
             ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
-            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url)
+            : (getProfileImagePath(user?.profile?.card) ?? background ?? user?.cover_url ?? user?.cover?.url)
 
         /**
          * @type {string}
@@ -193,7 +194,7 @@ export const PanelGenerate = {
         const av = avatar ?? user?.avatar_url;
         const bg = (user?.qq > 0)
             ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
-            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url);
+            : (getProfileImagePath(user?.profile?.card) ?? background ?? user?.cover_url ?? user?.cover?.url);
 
         return {
             background: bg,
@@ -273,7 +274,7 @@ export const PanelGenerate = {
          */
         const bg = (user?.qq > 0)
             ? `https://q1.qlogo.cn/g?b=qq&nk=${user.qq}&s=640`
-            : (background ?? user?.profile?.card ?? user?.cover_url ?? user?.cover?.url);
+            : (getProfileImagePath(user?.profile?.card) ?? background ?? user?.cover_url ?? user?.cover?.url);
 
         /**
          * @type {string}
