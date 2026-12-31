@@ -44,6 +44,7 @@ const CARD_PER_ROW = 2;
 const MAX_HEIGHT = 8192;
 const MAX_SCORES = 10000;
 const MAX_STORIES = 6;
+const MAX_BOT_STORIES = 7;
 const MAX_EVIDENCE_SCORES = 2;
 const MAX_BEST_SCORES = 20;
 const BEST_SECTION_TITLE = '今年新增最佳成绩';
@@ -132,6 +133,9 @@ const STORY_METRICS = {
     BOT_STREAK: [
         {key: 'days', label: '连续使用（天）', format: 'int'},
     ],
+    BOT_ACTIVE_DAYS: [
+        {key: 'days', label: '使用天数（天）', format: 'int'},
+    ],
     BOT_PEAK_HOUR: [
         {key: 'hour', label: '最常用时段（时）', format: 'int'},
         {key: 'calls', label: '该时段调用（次）', format: 'int'},
@@ -210,11 +214,13 @@ function formatMetricValue(value, format) {
     if (format === 'int') return {big: Math.round(value).toLocaleString('en-US'), small: ''};
     if (format === 'accuracy') {
         const parts = rounds(value * 100, 2);
-        return {big: parts.integer, small: parts.decimal + '%'};
+        const split = splitRounded(parts);
+        return {big: split.integer, small: split.decimal + '%'};
     }
     if (format === 'gain') {
         const parts = rounds(value * 100, 2);
-        return {big: parts.integer, small: parts.decimal + '%'};
+        const split = splitRounded(parts);
+        return {big: split.integer, small: split.decimal + '%'};
     }
     if (format === 'clock') {
         const hour = String(Math.floor(value / 3600)).padStart(2, '0');
@@ -223,7 +229,16 @@ function formatMetricValue(value, format) {
         return {big: `${hour}:${minute}`, small: `:${second}`};
     }
     const parts = rounds(value, 2);
-    return {big: parts.integer, small: parts.decimal};
+    const split = splitRounded(parts);
+    return {big: split.integer, small: split.decimal};
+}
+
+// rounds() 会把小数点放进 integer 部分, 这里把小数点和后面的数字一起划到小字部分.
+function splitRounded(parts) {
+    const integer = String(parts?.integer ?? '');
+    const decimal = String(parts?.decimal ?? '');
+    if (!integer.endsWith('.')) return {integer, decimal};
+    return {integer: integer.slice(0, -1), decimal: '.' + decimal};
 }
 
 function mainMetric(story = {}) {
@@ -281,7 +296,8 @@ function cardMetricValue(score, metric, story = {}) {
     }
     if (metric === 'accuracy') {
         const parts = rounds(accuracyPercent(score), 2);
-        return {value: parts.integer, unit: parts.decimal + '%'};
+        const split = splitRounded(parts);
+        return {value: split.integer, unit: split.decimal + '%'};
     }
     if (metric === 'misses') {
         const misses = Number(score.statistics?.count_miss ?? score.misses ?? 0) || 0;
@@ -294,7 +310,8 @@ function cardMetricValue(score, metric, story = {}) {
     const pp = Number(score.pp ?? score.statistics?.pp ?? 0) || 0;
     if (pp >= 10000) {
         const parts = rounds(pp, -4);
-        return {value: parts.integer, unit: parts.decimal + 'PP'};
+        const split = splitRounded(parts);
+        return {value: split.integer, unit: split.decimal + 'PP'};
     }
     return {value: String(Math.round(pp)), unit: 'PP'};
 }
@@ -485,56 +502,79 @@ function resolveStoryScores(story = {}, scoreMap) {
     return [result[0], result[result.length - 1]];
 }
 
-// Bot 故事右上角指标后面的小字分母，用于和全 Bot 年度总计对照。
-// 「最常用的 Bot 功能」对照所有玩家中单个功能调用次数的最高值，
-// 「最活跃的 Bot 使用日」对照所有玩家中单日调用次数的最高值，
-// 「深夜还在使用 Bot」对照所有玩家中深夜调用次数的最高值，
-// 「最常使用的群聊/单聊」对照所有玩家中单个群聊/单聊调用次数的最高值，
-// 其余调用类指标对照全年调用；其他指标对照 bot_totals 中同名或最接近的字段。
-function metricTotalSuffix(story, metric, botTotals) {
-    if (story.source !== 'bot' || !metric || !botTotals) return null;
-    const key = metric.key;
-    let total;
-    if (['total_calls', 'calls', 'callsInTopSession'].includes(key)) {
-        if (story.type === 'MOST_USED_SERVICE') {
-            total = botTotals.max_service_calls ?? botTotals.maxServiceCalls;
-        } else if (story.type === 'BUSIEST_BOT_DAY') {
-            total = botTotals.max_daily_calls ?? botTotals.maxDailyCalls;
-        } else if (story.type === 'BOT_NIGHT_OWL') {
-            total = botTotals.max_night_calls ?? botTotals.maxNightCalls;
-        } else if (story.type === 'BOT_SESSION_COMPANION') {
-            total = botTotals.max_session_calls ?? botTotals.maxSessionCalls;
-        } else {
-            total = botTotals.total_calls;
-        }
-    } else if (key === 'days' || key === 'gapDays') {
-        total = botTotals.active_days;
-    } else if (key === 'services' || key === 'oneTimeServices') {
-        total = botTotals.distinct_services;
-    } else if (key === 'sessions') {
-        total = botTotals.distinct_sessions;
-    } else if (key === 'hour') {
-        total = Array.isArray(botTotals.hourly_counts) && botTotals.hourly_counts.length
-            ? botTotals.hourly_counts.length
-            : 24;
-    } else if (key === 'month') {
-        total = Array.isArray(botTotals.monthly_counts) && botTotals.monthly_counts.length
-            ? botTotals.monthly_counts.length
-            : 12;
-    }
-    if (!Number.isFinite(total) || total <= 0) return null;
-    // 自身就是年度总计（或与总计相同）时不再重复显示。
-    if (Math.abs(total - metric.value) < 0.005) return null;
-    return ` / ${Math.round(total).toLocaleString('en-US')}`;
+function daysInYear(year) {
+    const value = Number(year);
+    if (!Number.isInteger(value) || value <= 0) return null;
+    return (value % 4 === 0 && value % 100 !== 0) || value % 400 === 0 ? 366 : 365;
 }
 
-function renderStory(story, cards, top, botTotals = null) {
+// Bot 故事右上角指标后面的小字分母.
+// 分母取 bot_totals 中「所有玩家该项数据的最高值」, 而不是全年总计或现实时间;
+// 天数类指标再附上当年的现实天数作为括号参考.
+// 「最常用的 Bot 功能」「最活跃的 Bot 使用日」「深夜还在使用 Bot」
+// 「最常使用的群聊/单聊」分别对照单个玩家单个功能/单日/深夜/单个会话调用次数的最高值。
+function metricTotalSuffix(story, metric, botTotals, year) {
+    if (story.source !== 'bot' || !metric || !botTotals) return null;
+    const key = metric.key;
+    const totalCalls = botTotals.total_calls ?? botTotals.totalCalls;
+    const yearDays = daysInYear(year);
+    let total;
+    let reference;
+
+    if (story.type === 'MOST_USED_SERVICE' && ['total_calls', 'calls'].includes(key)) {
+        total = botTotals.max_service_calls ?? botTotals.maxServiceCalls;
+    } else if (story.type === 'BUSIEST_BOT_DAY' && ['total_calls', 'calls'].includes(key)) {
+        total = botTotals.max_daily_calls ?? botTotals.maxDailyCalls;
+    } else if (story.type === 'BOT_NIGHT_OWL' && ['total_calls', 'calls'].includes(key)) {
+        total = botTotals.max_night_calls ?? botTotals.maxNightCalls;
+    } else if (story.type === 'BOT_SESSION_COMPANION' && ['total_calls', 'callsInTopSession'].includes(key)) {
+        total = botTotals.max_session_calls ?? botTotals.maxSessionCalls;
+    } else if (story.type === 'BOT_SESSION_COMPANION' && key === 'sessions') {
+        total = botTotals.max_sessions ?? botTotals.maxSessions;
+        reference = botTotals.distinct_sessions ?? botTotals.distinctSessions;
+    } else if (story.type === 'BOT_STREAK' && key === 'days') {
+        total = botTotals.max_streak_days ?? botTotals.maxStreakDays;
+        reference = yearDays;
+    } else if (story.type === 'BOT_ACTIVE_DAYS' && key === 'days') {
+        total = botTotals.max_active_days ?? botTotals.maxActiveDays;
+        reference = yearDays;
+    } else if (story.type === 'BOT_RETURN_AFTER_GAP' && key === 'gapDays') {
+        total = botTotals.max_gap_days ?? botTotals.maxGapDays;
+        reference = yearDays;
+    } else if (story.type === 'BOT_SERVICE_EXPLORER' && key === 'services') {
+        total = botTotals.max_services ?? botTotals.maxServices;
+        reference = botTotals.distinct_services ?? botTotals.distinctServices;
+    } else if (story.type === 'BOT_SERVICE_EXPLORER' && key === 'oneTimeServices') {
+        total = botTotals.max_one_time_services ?? botTotals.maxOneTimeServices;
+    } else if (story.type === 'BOT_USAGE' && ['total_calls', 'calls'].includes(key)) {
+        total = botTotals.max_user_calls ?? botTotals.maxUserCalls;
+        reference = totalCalls;
+    } else if (story.type === 'BOT_MONTHLY_CHAMPION' && key === 'calls') {
+        total = botTotals.max_monthly_calls ?? botTotals.maxMonthlyCalls;
+    } else if (story.type === 'BOT_PEAK_HOUR' && key === 'calls') {
+        total = botTotals.max_peak_hour_calls ?? botTotals.maxPeakHourCalls;
+    } else if (key === 'hour' || key === 'month') {
+        return null;
+    } else if (['total_calls', 'calls'].includes(key)) {
+        total = botTotals.max_user_calls ?? botTotals.maxUserCalls;
+    }
+    if (!Number.isFinite(total) || total <= 0) return null;
+    // 自身就是最高值时不再重复显示.
+    if (Math.abs(total - metric.value) < 0.005) return null;
+    const suffix = ` / ${Math.round(total).toLocaleString('en-US')}`;
+    const parenthetical = Number.isFinite(reference) && reference > 0
+        ? ` (${Math.round(reference).toLocaleString('en-US')})`
+        : '';
+    return suffix + parenthetical;
+}
+
+function renderStory(story, cards, top, botTotals = null, year = null) {
     const parts = [];
     const title = text(story.title).replace(/\s+/g, ' ').trim();
     const primary = displayMetric(story);
     const metricLabel = primary?.label ?? '';
     const metricParts = primary ? formatMetricValue(primary.value, primary.format) : {big: '', small: ''};
-    const suffix = metricTotalSuffix(story, primary, botTotals) ?? '';
+    const suffix = metricTotalSuffix(story, primary, botTotals, year) ?? '';
     const metricValue = metricParts.big + metricParts.small + suffix;
     const color = CATEGORY_COLORS[story.category] ?? '#f4a9c5';
 
@@ -729,11 +769,20 @@ function dailyDeltaUnit(kind) {
     return '';
 }
 
+function formatDailyDeltaParts(section, value) {
+    const unit = dailyDeltaUnit(section.kind);
+    if (section.kind === 'count' || section.kind === 'rank') {
+        return {big: Math.round(value).toLocaleString('en-US'), small: unit};
+    }
+    const [integer, decimal] = formatDailyPpGain(value).split('.');
+    return {big: integer, small: (decimal ? `.${decimal}` : '') + unit};
+}
+
 function dailyHeaderMetric(section) {
     if (!section.delta) return null;
     return {
         label: section.kind === 'rank' ? '最多提升：' : '最多增量：',
-        value: formatDailyDeltaValue(section, section.delta.value),
+        ...formatDailyDeltaParts(section, section.delta.value),
     };
 }
 
@@ -846,7 +895,7 @@ function renderDailyLine(values, lineMax, lineMin, chartX, chartBottom, chartWid
             commands.push(`L ${xAt(point.index)} ${yAt(point.value)}`);
         }
         const path = commands.join(' ');
-        parts.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
+        parts.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`);
         if (areaOpacity > 0) {
             const startX = xAt(points[0].index);
             const endX = xAt(points[points.length - 1].index);
@@ -863,12 +912,18 @@ function renderDailySection(section, series, top) {
     parts.push(PuHuiTi.getTextPath(section.title, MARGIN, top + 48, TITLE_SIZE, 'left baseline', '#f4a9c5'));
     const headerMetric = dailyHeaderMetric(section);
     if (headerMetric) {
-        const valueWidth = torusBold.getTextWidth(headerMetric.value, VALUE_SIZE);
+        const bigWidth = torusBold.getTextWidth(headerMetric.big, VALUE_SIZE);
+        const smallWidth = headerMetric.small ? torusBold.getTextWidth(headerMetric.small, VALUE_SMALL_SIZE) : 0;
+        const valueWidth = bigWidth + smallWidth;
         const labelWidth = PuHuiTi.getTextWidth(headerMetric.label, METRIC_LABEL_SIZE);
         const valueX = MARGIN + CONTENT_WIDTH - valueWidth;
+        const smallValueX = valueX + bigWidth;
         const labelX = valueX - METRIC_LABEL_VALUE_GAP - labelWidth;
         parts.push(PuHuiTi.getTextPath(headerMetric.label, labelX, top + 48, METRIC_LABEL_SIZE, 'left baseline', '#b7a8b4'));
-        parts.push(torusBold.getTextPath(headerMetric.value, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
+        parts.push(torusBold.getTextPath(headerMetric.big, valueX, top + 48, VALUE_SIZE, 'left baseline', '#fff'));
+        if (headerMetric.small) {
+            parts.push(torusBold.getTextPath(headerMetric.small, smallValueX, top + 48, VALUE_SMALL_SIZE, 'left baseline', '#fff'));
+        }
     }
 
     let cursor = top + TITLE_ROW_HEIGHT;
@@ -1027,7 +1082,7 @@ export async function panel_Z(data = {}) {
         }
     }
     if (Array.isArray(data.stories) && data.stories.length > MAX_STORIES) throw new Error('Too many Year stories');
-    if (Array.isArray(data.bot_stories) && data.bot_stories.length > MAX_STORIES) {
+    if (Array.isArray(data.bot_stories) && data.bot_stories.length > MAX_BOT_STORIES) {
         throw new Error('Too many Year bot stories');
     }
     const bestSectionData = data.best_scores ?? data.bestScores;
@@ -1172,7 +1227,7 @@ export async function panel_Z(data = {}) {
         let cards = storyCards[index];
         let storyTop = cursor;
         if (story.evidence.length === 0) cards = [];
-        const result = renderStory(story, cards, storyTop, botTotals);
+        const result = renderStory(story, cards, storyTop, botTotals, data.year);
         storySvgs.push(result.svg);
         previousBottom = result.bottom;
         cursor = result.bottom + STORY_GAP;
