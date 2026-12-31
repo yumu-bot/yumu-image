@@ -551,6 +551,9 @@ function ensureServer() {
                     if (!(await file.exists())) {
                         return new Response("Not Found", { status: 404 });
                     }
+                    if (pathname.includes("/user-profile/")) {
+                        return new Response(file, { headers: { "Cache-Control": "no-store" } });
+                    }
                     return new Response(file);
                 }
 
