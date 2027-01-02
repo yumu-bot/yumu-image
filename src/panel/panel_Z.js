@@ -1,5 +1,6 @@
 import {
     getPanelNameSVG,
+    getMapBackground,
     getProfileImagePath,
     getSvgBody,
     readTemplate,
@@ -10,6 +11,7 @@ import {
 } from "../util/util.js";
 import {card_A1} from "../card/card_A1.js";
 import {card_C} from "../card/card_C.js";
+import {card_D2} from "../card/card_D2.js";
 import {PanelGenerate} from "../util/panelGenerate.js";
 import {imageDownloader, scores2Task, user2Task} from "../util/download.js";
 import {PuHuiTi, torusBold} from "../util/font.js";
@@ -36,6 +38,7 @@ const METRIC_LABEL_VALUE_GAP = 12;
 const DESCRIPTION_SIZE = 24;
 const DESCRIPTION_TOP_GAP = 12;
 const DESCRIPTION_BOTTOM_GAP = 28;
+const PILL_TOP_GAP = 24;
 const CARD_TOP_GAP = 20;
 const CARD_WIDTH = 900;
 const CARD_HEIGHT = 110;
@@ -49,6 +52,12 @@ const MAX_BOT_STORIES = 7;
 const MAX_EVIDENCE_SCORES = 2;
 const MAX_BEST_SCORES = 20;
 const BEST_SECTION_TITLE = '今年新增最佳成绩';
+const MAX_BID_CARDS = 5;
+const BID_CARD_WIDTH = 150;
+const BID_CARD_HEIGHT = 120;
+const BID_CARD_GAP_X = 24;
+const BID_CARD_GAP_Y = 20;
+const BID_CARDS_PER_ROW = 5;
 const MAX_SVG_BYTES = 8 * 1024 * 1024;
 const MODE_NAMES = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 const MODE_COLORS = ['#f4a9c5', '#92c9ea', '#96d9c4', '#e9bd81'];
@@ -66,107 +75,110 @@ const CATEGORY_COLORS = {
 
 const STORY_METRICS = {
     MOST_PLAYED: [
-        {key: 'attempts', label: '游玩次数', format: 'int'},
-        {key: 'days', label: '游玩天数', format: 'int'},
+        {key: 'attempts', format: 'int'},
+        {key: 'days', format: 'int'},
     ],
     MOST_RETRIES: [
-        {key: 'attempts', label: '连续重试次数', format: 'int'},
-        {key: 'elapsedMinutes', label: '连续重试时长', format: 'decimal'},
+        {key: 'attempts', format: 'int'},
+        {key: 'elapsedMinutes', format: 'decimal'},
     ],
     LATEST_PLAY: [
-        {key: 'localSecondOfDay', label: '成绩结束时间', format: 'clock'},
+        {key: 'localSecondOfDay', format: 'clock'},
     ],
     MOST_REGRETFUL: [
-        {key: 'pp', label: '谱面 PP', format: 'decimal'},
-        {key: 'accuracy', label: '准确率', format: 'accuracy'},
-        {key: 'misses', label: 'Miss 数', format: 'int'},
+        {key: 'pp', format: 'decimal'},
+        {key: 'accuracy', format: 'accuracy'},
+        {key: 'misses', format: 'int'},
     ],
     CLOCK_OUT: [
-        {key: 'recordPpGain', label: '同图同 Mod PP 提升', format: 'decimal'},
+        {key: 'recordPpGain', format: 'decimal'},
     ],
     IMMEDIATE_RETRY: [
-        {key: 'estimatedRestartSeconds', label: '估算重开间隔', format: 'decimal'},
+        {key: 'estimatedRestartSeconds', format: 'decimal'},
     ],
     COMEBACK: [
-        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
+        {key: 'accuracyGain', format: 'gain'},
     ],
     LAST_TRY_BEST: [
-        {key: 'attempts', label: '挑战次数', format: 'int'},
+        {key: 'attempts', format: 'int'},
     ],
     REVENGE: [
-        {key: 'daysAway', label: '回访间隔', format: 'int'},
+        {key: 'daysAway', format: 'int'},
     ],
     FORMER_LIMIT: [
-        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
+        {key: 'accuracyGain', format: 'gain'},
     ],
     PP_STREAK: [
-        {key: 'recordCount', label: '连续刷新纪录谱面数', format: 'int'},
+        {key: 'recordCount', format: 'int'},
     ],
     FINAL_STEP: [
-        {key: 'attemptsAfterNear', label: '达成 FC 所需次数', format: 'int'},
-        {key: 'passedAttemptsAfterNear', label: '有效 PP 通关次数', format: 'int'},
+        {key: 'attemptsAfterNear', format: 'int'},
+        {key: 'passedAttemptsAfterNear', format: 'int'},
     ],
     BARELY_CROSSED: [
-        {key: 'targetPp', label: 'PP 档位', format: 'decimal'},
+        {key: 'targetPp', format: 'decimal'},
     ],
     TWO_SELVES: [
-        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
+        {key: 'accuracyGain', format: 'gain'},
     ],
     UNBROKEN_RECORD: [
-        {key: 'daysUnbroken', label: '纪录保持天数', format: 'int'},
+        {key: 'daysUnbroken', format: 'int'},
     ],
     SHORTEST_RECORD: [
-        {key: 'ppGain', label: 'PP 纪录提升', format: 'decimal'},
+        {key: 'ppGain', format: 'decimal'},
     ],
     INVISIBLE_PROGRESS: [
-        {key: 'accuracyGain', label: '准确率提升', format: 'gain'},
+        {key: 'accuracyGain', format: 'gain'},
     ],
     REPEATED_MISS: [
-        {key: 'repetitions', label: '相同 Miss 数', format: 'int'},
+        {key: 'repetitions', format: 'int'},
     ],
     MOST_USED_SERVICE: [
-        {key: 'calls', label: '全年调用', format: 'int'},
-        {key: 'share', label: '调用占比', format: 'accuracy'},
+        {key: 'calls', format: 'int'},
+        {key: 'share', format: 'accuracy'},
     ],
     BUSIEST_BOT_DAY: [
-        {key: 'calls', label: '单日调用', format: 'int'},
+        {key: 'calls', format: 'int'},
     ],
     BOT_STREAK: [
-        {key: 'days', label: '连续使用', format: 'int'},
+        {key: 'days', format: 'int'},
     ],
     BOT_ACTIVE_DAYS: [
-        {key: 'days', label: '使用天数', format: 'int'},
+        {key: 'days', format: 'int'},
     ],
     BOT_PEAK_HOUR: [
-        {key: 'hour', label: '最常用时段', format: 'int'},
-        {key: 'calls', label: '该时段调用', format: 'int'},
-        {key: 'share', label: '该时段占比', format: 'accuracy'},
+        {key: 'hour', format: 'int'},
+        {key: 'calls', format: 'int'},
+        {key: 'share', format: 'accuracy'},
     ],
     BOT_NIGHT_OWL: [
-        {key: 'calls', label: '凌晨调用', format: 'int'},
-        {key: 'share', label: '凌晨占比', format: 'accuracy'},
+        {key: 'calls', format: 'int'},
+        {key: 'share', format: 'accuracy'},
     ],
     BOT_SERVICE_EXPLORER: [
-        {key: 'services', label: '使用功能', format: 'int'},
-        {key: 'oneTimeServices', label: '只使用一次', format: 'int'},
+        {key: 'services', format: 'int'},
+        {key: 'oneTimeServices', format: 'int'},
     ],
     BOT_SESSION_COMPANION: [
-        {key: 'callsInTopSession', label: '最活跃群聊/单聊调用', format: 'int'},
-        {key: 'sessions', label: '使用群聊/单聊', format: 'int'},
+        {key: 'callsInTopSession', format: 'int'},
+        {key: 'sessions', format: 'int'},
     ],
     BOT_RETURN_AFTER_GAP: [
-        {key: 'gapDays', label: '停用间隔', format: 'int'},
+        {key: 'gapDays', format: 'int'},
     ],
     BOT_MONTHLY_CHAMPION: [
-        {key: 'month', label: '最活跃月份', format: 'int'},
-        {key: 'calls', label: '当月调用', format: 'int'},
-        {key: 'share', label: '当月占比', format: 'accuracy'},
+        {key: 'month', format: 'int'},
+        {key: 'calls', format: 'int'},
+        {key: 'share', format: 'accuracy'},
     ],
     BOT_USAGE: [
-        {key: 'total_calls', label: '全年调用', format: 'int'},
+        {key: 'total_calls', format: 'int'},
+    ],
+    BOT_BIDS: [
+        {key: 'distinctBids', format: 'int'},
     ],
     ANNUAL_BEST_SCORES: [
-        {key: 'count', label: '新增最佳成绩', format: 'int'},
+        {key: 'count', format: 'int'},
     ],
 };
 
@@ -246,10 +258,14 @@ function mainMetric(story = {}) {
     const metrics = story.metrics ?? {};
     for (const metric of STORY_METRICS[story.type] ?? []) {
         const value = metrics[metric.key];
-        if (Number.isFinite(value)) return {...metric, value};
+        if (Number.isFinite(value)) {
+            return {...metric, label: text(story.metricLabel ?? story.metric_label), value};
+        }
     }
     for (const [key, value] of Object.entries(metrics)) {
-        if (Number.isFinite(value)) return {key, label: key, format: 'decimal', value};
+        if (Number.isFinite(value)) {
+            return {key, label: text(story.metricLabel ?? story.metric_label), format: 'decimal', value};
+        }
     }
     return null;
 }
@@ -467,6 +483,7 @@ function bestScoresStory(data = {}) {
         type: 'ANNUAL_BEST_SCORES',
         title: text(section.title).trim() || BEST_SECTION_TITLE,
         description: text(section.description).trim(),
+        metricLabel: text(source.metricLabel ?? source.metric_label).trim(),
         category: 'BREAKTHROUGH',
         source: 'mode',
         fixedEvidence: true,
@@ -608,6 +625,30 @@ function renderBotServicePills(services, top, color) {
     return {svg: parts.join(''), bottom: y + height};
 }
 
+async function renderBotBidCard(bidUsage = {}) {
+    const beatmap = bidUsage?.beatmap ?? {};
+    const rawBeatmapsetID = beatmap.beatmapset_id ?? beatmap.beatmapsetID;
+    const beatmapsetID = Number(rawBeatmapsetID) > 0 ? rawBeatmapsetID : undefined;
+    const coverUrl = beatmap.cover_url ?? beatmap.coverUrl;
+    const covers = coverUrl ? {list: coverUrl, 'list@2x': coverUrl} : undefined;
+    const background = getMapBackground(
+        {beatmapset: {id: beatmapsetID, covers}},
+        'list@2x',
+    ).catch(() => '');
+    const bid = bidUsage?.beatmap_id ?? bidUsage?.beatmapID ?? beatmap.beatmap_id ?? beatmap.beatmapID ?? '';
+    return card_D2({
+        background,
+        title: String(Math.round(Number(bidUsage?.count) || 0)),
+        title_m: '',
+        left: '',
+        right: '',
+        left_rrect_color: 'transparent',
+        right_rrect_color: 'transparent',
+        bottom_left: String(bid),
+        bottom_right: '',
+    });
+}
+
 function renderStory(story, cards, top, botTotals = null, year = null) {
     const parts = [];
     const title = text(story.title).replace(/\s+/g, ' ').trim();
@@ -674,15 +715,30 @@ function renderStory(story, cards, top, botTotals = null, year = null) {
         }
     }
     if (topServices.length) {
-        cursor += DESCRIPTION_TOP_GAP;
+        cursor += description ? PILL_TOP_GAP : DESCRIPTION_TOP_GAP;
         const pills = renderBotServicePills(topServices, cursor, color);
         parts.push(pills.svg);
         cursor = pills.bottom;
     }
 
+    const bidCards = Array.isArray(story.bidCards) ? story.bidCards : [];
+    if (bidCards.length > 0) {
+        cursor += description || topServices.length ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
+        const bidCardsTop = cursor;
+        const rows = Math.ceil(bidCards.length / BID_CARDS_PER_ROW);
+        for (let i = 0; i < bidCards.length; i++) {
+            const column = i % BID_CARDS_PER_ROW;
+            const row = Math.floor(i / BID_CARDS_PER_ROW);
+            const x = MARGIN + column * (BID_CARD_WIDTH + BID_CARD_GAP_X);
+            const y = bidCardsTop + row * (BID_CARD_HEIGHT + BID_CARD_GAP_Y);
+            parts.push(getSvgBody(x, y, bidCards[i]));
+        }
+        cursor = bidCardsTop + rows * BID_CARD_HEIGHT + (rows - 1) * BID_CARD_GAP_Y;
+    }
+
     let storyBottom = cursor;
     if (cards.length > 0) {
-        cursor += description || topServices.length ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
+        cursor += description || topServices.length || bidCards.length ? DESCRIPTION_BOTTOM_GAP : CARD_TOP_GAP;
         const cardsTop = cursor;
         const rows = Math.ceil(cards.length / CARD_PER_ROW);
 
@@ -1152,6 +1208,12 @@ export async function panel_Z(data = {}) {
     const botTopServices = Array.isArray(botUsage?.top_services)
         ? botUsage.top_services
         : (Array.isArray(botUsage?.topServices) ? botUsage.topServices : []);
+    const botTopBids = Array.isArray(botUsage?.top_bids)
+        ? botUsage.top_bids
+        : (Array.isArray(botUsage?.topBids) ? botUsage.topBids : []);
+    const botBidCards = botStories.some(story => story.type === 'BOT_BIDS')
+        ? await Promise.all(botTopBids.slice(0, MAX_BID_CARDS).map(bid => renderBotBidCard(bid)))
+        : [];
     const scoreMap = buildScoreMap(data);
     const botSectionIndex = modeStories.length + (bestStory ? 1 : 0);
     const stories = [
@@ -1162,6 +1224,7 @@ export async function panel_Z(data = {}) {
     ].map(story => ({
         ...story,
         topServices: story.type === 'MOST_USED_SERVICE' ? botTopServices : null,
+        bidCards: story.type === 'BOT_BIDS' ? botBidCards : null,
         evidence: story.fixedEvidence
             ? (story.evidence ?? []).map(normalizeScore)
             : resolveStoryScores(story, scoreMap).map(normalizeScore),
